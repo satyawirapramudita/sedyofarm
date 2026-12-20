@@ -36,11 +36,11 @@ export async function GET(req: NextRequest) {
     let searchSql = '';
     if (rawQuery.length > 0) {
       const like = `%${rawQuery}%`;
-      searchSql = `AND (u.display_name LIKE ? OR COALESCE(u.email, '') LIKE ? OR COALESCE(g.name_id, '') LIKE ? OR u.role LIKE ?)`;
+      searchSql = `AND (u.display_name ILIKE ? OR COALESCE(u.email, '') ILIKE ? OR COALESCE(g.name_id, '') ILIKE ? OR u.role ILIKE ?)`;
       params.push(like, like, like, like);
     }
 
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT u.id, u.display_name, u.role, u.whatsapp_number, u.partner_group_id,
                 CASE
@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
            u.display_name ASC
          LIMIT 15`
       )
-      .all(...params, user.partnerGroupId || '') as Array<{
+      .all(...params, user.partnerGroupId || '')) as Array<{
       id: string;
       display_name: string;
       role: string;

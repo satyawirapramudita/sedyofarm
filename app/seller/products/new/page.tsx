@@ -14,9 +14,9 @@ export default async function NewProduct() {
   const isAdmin = user.role === 'admin' || user.role === 'super_admin';
   if (!isAdmin && !user.partnerGroupId) redirect('/seller/profile');
 
-  const sellerRow = getDb()
+  const sellerRow = (await getDb()
     .prepare(`SELECT display_name, whatsapp_number FROM users WHERE id=?`)
-    .get(user.id) as { display_name?: string; whatsapp_number?: string | null } | undefined;
+    .get(user.id)) as { display_name?: string; whatsapp_number?: string | null } | undefined;
 
   return (
     <DashboardShell

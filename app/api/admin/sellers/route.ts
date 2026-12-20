@@ -33,7 +33,7 @@ export async function GET() {
   const user = await requireRole(['admin', 'super_admin']);
   if (!user) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
 
-  const rows = getDb()
+  const rows = await getDb()
     .prepare(
       `SELECT u.id, u.email, u.display_name, u.role, u.account_status,
               u.whatsapp_number, u.whatsapp_verified, u.partner_group_id,
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     const d = createSellerSchema.parse(await req.json());
     const db = getDb();
 
-    const grp = db.prepare(`SELECT id FROM partner_groups WHERE id=?`).get(d.partnerGroupId);
+    const grp = await db.prepare(`SELECT id FROM partner_groups WHERE id=?`).get(d.partnerGroupId);
     if (!grp) {
       return NextResponse.json({ error: 'Kelompok ternak tidak ditemukan.' }, { status: 400 });
     }
@@ -69,37 +69,33 @@ export async function POST(req: NextRequest) {
     const normalizedWa = normalizeIndonesianPhone(d.whatsapp);
     const cleanedEmail = d.email ? d.email.toLowerCase() : '';
 
-    const dupWa = db.prepare(`SELECT id FROM users WHERE whatsapp_number=?`).get(normalizedWa);
+    const dupWa = await db.prepare(`SELECT id FROM users WHERE whatsapp_number=?`).get(normalizedWa);
     if (dupWa) {
       return NextResponse.json({ error: 'Nomor WhatsApp sudah terdaftar pada akun lain.' }, { status: 400 });
     }
 
     if (cleanedEmail) {
-      const dupEmail = db.prepare(`SELECT id FROM users WHERE lower(email)=lower(?)`).get(cleanedEmail);
+      const dupEmail = await db.prepare(`SELECT id FROM users WHERE lower(email)=lower(?)`).get(cleanedEmail);
       if (dupEmail) {
         return NextResponse.json({ error: 'Email sudah terdaftar pada akun lain.' }, { status: 400 });
       }
     }
 
-    const cols = db.prepare(`PRAGMA table_info(users)`).all() as Array<{ name: string; notnull: number }>;
-    const emailNotNull = cols.some((c) => c.name === 'email' && c.notnull === 1);
-    const storedEmail: string | null = cleanedEmail
-      ? cleanedEmail
-      : emailNotNull
-      ? `wa-${normalizedWa.replace(/\D/g, '')}@seller.banyurejo.local`
-      : null;
+    const storedEmail: string | null = cleanedEmail || null;
 
     const id = randomUUID();
     const passwordHash = bcrypt.hashSync(d.password, 10);
 
-    db.prepare(
-      `INSERT INTO users (
-         id, email, password_hash, display_name, role, account_status,
-         partner_group_id, whatsapp_number, whatsapp_verified
-       ) VALUES (?, ?, ?, ?, 'seller', ?, ?, ?, 1)`
-    ).run(id, storedEmail, passwordHash, d.displayName, d.accountStatus, d.partnerGroupId, normalizedWa);
+    await db
+      .prepare(
+        `INSERT INTO users (
+           id, email, password_hash, display_name, role, account_status,
+           partner_group_id, whatsapp_number, whatsapp_verified
+         ) VALUES (?, ?, ?, ?, 'seller', ?, ?, ?, 1)`
+      )
+      .run(id, storedEmail, passwordHash, d.displayName, d.accountStatus, d.partnerGroupId, normalizedWa);
 
-    audit(actor.id, 'seller.created_by_admin', 'user', id, {
+    await audit(actor.id, 'seller.created_by_admin', 'user', id, {
       partnerGroupId: d.partnerGroupId,
       accountStatus: d.accountStatus,
       hasEmail: Boolean(cleanedEmail),
@@ -111,7 +107,7 @@ export async function POST(req: NextRequest) {
     );
   } catch (e: any) {
     const msg =
-      e?.code === 'SQLITE_CONSTRAINT_UNIQUE'
+      e?.code === '23505'
         ? 'Nomor WhatsApp atau email sudah terdaftar.'
         : e?.issues?.[0]?.message || 'Gagal menambahkan akun penjual.';
     return NextResponse.json({ error: msg }, { status: 400 });

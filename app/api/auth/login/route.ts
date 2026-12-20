@@ -23,8 +23,8 @@ export async function POST(req: NextRequest) {
     const normalizedPhone = looksLikePhone ? normalizeIndonesianPhone(input.identifier) : '';
     const user = (
       looksLikePhone
-        ? db.prepare(`SELECT * FROM users WHERE whatsapp_number=?`).get(normalizedPhone)
-        : db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?)`).get(input.identifier)
+        ? await db.prepare(`SELECT * FROM users WHERE whatsapp_number=?`).get(normalizedPhone)
+        : await db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?)`).get(input.identifier)
     ) as any;
 
     if (!user || !bcrypt.compareSync(input.password, user.password_hash)) {

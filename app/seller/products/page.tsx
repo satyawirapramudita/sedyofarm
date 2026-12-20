@@ -11,7 +11,7 @@ export default async function SellerProducts() {
   if (!user) redirect('/auth/login');
   if (!['seller', 'admin', 'super_admin'].includes(user.role)) redirect('/seller/pending');
 
-  const rows = getDb()
+  const rows = (await getDb()
     .prepare(
       `SELECT p.*, c.name_id AS category_name,
               (SELECT url FROM product_media m WHERE m.product_id=p.id ORDER BY sort_order LIMIT 1) AS image_url
@@ -20,7 +20,7 @@ export default async function SellerProducts() {
        WHERE p.created_by=?
        ORDER BY p.created_at DESC`
     )
-    .all(user.id) as any[];
+    .all(user.id)) as any[];
 
   return (
     <DashboardShell user={user} active="/seller/products">

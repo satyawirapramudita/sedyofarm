@@ -30,9 +30,9 @@ export async function POST(req: NextRequest) {
     const d = changePasswordSchema.parse(await req.json());
     const db = getDb();
 
-    const row = db
+    const row = (await db
       .prepare(`SELECT id, password_hash FROM users WHERE id = ? AND account_status = 'active'`)
-      .get(session.id) as { id: string; password_hash: string } | undefined;
+      .get(session.id)) as { id: string; password_hash: string } | undefined;
 
     if (!row || !row.password_hash) {
       return NextResponse.json({ error: 'Akun tidak ditemukan atau tidak aktif.' }, { status: 404 });
@@ -50,12 +50,11 @@ export async function POST(req: NextRequest) {
     }
 
     const nextHash = bcrypt.hashSync(d.newPassword, 10);
-    db.prepare(`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(
-      nextHash,
-      session.id
-    );
+    await db
+      .prepare(`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      .run(nextHash, session.id);
 
-    audit(session.id, 'auth.password_changed', 'user', session.id, { role: session.role });
+    await audit(session.id, 'auth.password_changed', 'user', session.id, { role: session.role });
 
     return NextResponse.json({
       ok: true,

@@ -18,18 +18,18 @@ export const revalidate = 60;
  * - Closing CTA band
  */
 export default async function Activities({ params }: { params: Promise<{ locale: string }> }) {
-  if (!isCmsPageVisible('activities')) notFound();
+  if (!(await isCmsPageVisible('activities'))) notFound();
   const { locale } = await params;
-  const siteImg = getSiteImages();
-  const activities = getDb()
+  const siteImg = await getSiteImages();
+  const activities = (await getDb()
     .prepare(
       `SELECT a.*, g.name_id AS group_name_id
        FROM activities a
        LEFT JOIN partner_groups g ON g.id = a.partner_group_id
        WHERE a.is_published = 1
-       ORDER BY COALESCE(a.event_date, a.created_at) DESC, a.created_at DESC`
+       ORDER BY COALESCE(a.event_date, a.created_at::text) DESC, a.created_at DESC`
     )
-    .all() as any[];
+    .all()) as any[];
 
   return (
     <>

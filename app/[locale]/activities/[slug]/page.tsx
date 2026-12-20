@@ -18,31 +18,31 @@ export default async function ActivityDetail({
 }: {
   params: Promise<{ locale: string; slug: string }>;
 }) {
-  if (!isCmsPageVisible('activities')) notFound();
+  if (!(await isCmsPageVisible('activities'))) notFound();
   const { locale, slug } = await params;
   const db = getDb();
 
-  const article = db
+  const article = (await db
     .prepare(
       `SELECT a.*, g.name_id AS group_name, g.location AS group_location
        FROM activities a
        LEFT JOIN partner_groups g ON g.id = a.partner_group_id
        WHERE a.slug = ? AND a.is_published = 1`
     )
-    .get(slug) as any;
+    .get(slug)) as any;
 
   if (!article) notFound();
 
-  const related = db
+  const related = (await db
     .prepare(
       `SELECT a.id, a.slug, a.title_id, a.event_date, g.name_id AS group_name
        FROM activities a
        LEFT JOIN partner_groups g ON g.id = a.partner_group_id
        WHERE a.is_published = 1 AND a.id != ?
-       ORDER BY COALESCE(a.event_date, a.created_at) DESC
+       ORDER BY COALESCE(a.event_date, a.created_at::text) DESC
        LIMIT 3`
     )
-    .all(article.id) as any[];
+    .all(article.id)) as any[];
 
   let galleryUrls: string[] = [];
   try {

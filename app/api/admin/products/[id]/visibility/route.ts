@@ -37,14 +37,14 @@ export async function PATCH(
     const body = visibilitySchema.parse(await req.json());
     const db = getDb();
 
-    const product = db
+    const product = (await db
       .prepare(
         `SELECT p.id, p.title_id, c.slug AS category_slug
          FROM products p
          JOIN categories c ON c.id = p.category_id
          WHERE p.id = ?`
       )
-      .get(id) as { id: string; title_id: string; category_slug: string } | undefined;
+      .get(id)) as { id: string; title_id: string; category_slug: string } | undefined;
 
     if (!product) {
       return NextResponse.json({ error: 'Produk tidak ditemukan.' }, { status: 404 });
@@ -58,13 +58,15 @@ export async function PATCH(
     }
 
     const nextVisibility = body.visible ? 1 : 0;
-    db.prepare(
-      `UPDATE products
-       SET public_visibility = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    ).run(nextVisibility, id);
+    await db
+      .prepare(
+        `UPDATE products
+         SET public_visibility = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      )
+      .run(nextVisibility, id);
 
-    audit(
+    await audit(
       actor.id,
       body.visible ? 'product.show' : 'product.hide',
       'product',

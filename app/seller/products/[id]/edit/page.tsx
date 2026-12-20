@@ -16,7 +16,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
 
   const { id } = await params;
   const db = getDb();
-  const p = db
+  const p = (await db
     .prepare(
       `SELECT p.*, c.slug AS category_slug,
               o.display_name AS owner_name, o.whatsapp_number AS owner_whatsapp,
@@ -26,18 +26,16 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
        LEFT JOIN owner_profiles o ON o.id=p.owner_profile_id
        WHERE p.id=?`
     )
-    .get(id) as any;
+    .get(id)) as any;
 
   if (!p) notFound();
   if (!isAdmin && (p.created_by !== user.id || p.partner_group_id !== user.partnerGroupId)) notFound();
 
-  const media = db.prepare(`SELECT url FROM product_media WHERE product_id=? ORDER BY sort_order`).all(id) as any[];
-  const links = db
-    .prepare(`SELECT channel, destination_url FROM marketplace_links WHERE product_id=? AND is_active=1`)
-    .all(id) as any[];
-  const sellerRow = db
-    .prepare(`SELECT display_name, whatsapp_number FROM users WHERE id=?`)
-    .get(user.id) as { display_name?: string; whatsapp_number?: string | null } | undefined;
+  const [media, links, sellerRow] = await Promise.all([
+    db.prepare(`SELECT url FROM product_media WHERE product_id=? ORDER BY sort_order`).all(id) as Promise<any[]>,
+    db.prepare(`SELECT channel, destination_url FROM marketplace_links WHERE product_id=? AND is_active=1`).all(id) as Promise<any[]>,
+    db.prepare(`SELECT display_name, whatsapp_number FROM users WHERE id=?`).get(user.id) as Promise<{ display_name?: string; whatsapp_number?: string | null } | undefined>,
+  ]);
 
   const product = {
     ...p,

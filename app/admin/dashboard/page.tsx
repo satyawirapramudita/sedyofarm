@@ -17,15 +17,15 @@ export default async function AdminDashboard() {
   if (!['admin', 'super_admin'].includes(user.role)) redirect('/seller/dashboard');
 
   const db = getDb();
-  const count = (sql: string) => Number((db.prepare(sql).get() as any)?.n || 0);
+  const count = async (sql: string) => Number(((await db.prepare(sql).get()) as any)?.n || 0);
 
-  const activeSellers = count(`SELECT COUNT(*) AS n FROM users WHERE role='seller' AND account_status='active'`);
-  const publishedProducts = count(
-    `SELECT COUNT(*) AS n FROM products WHERE moderation_status='published' AND public_visibility=1`
-  );
-  const publishedActivities = count(`SELECT COUNT(*) AS n FROM activities WHERE is_published=1`);
-  const clicks = count(`SELECT COUNT(*) AS n FROM outbound_click_events`);
-  const views = count(`SELECT COUNT(*) AS n FROM page_view_events`);
+  const [activeSellers, publishedProducts, publishedActivities, clicks, views] = await Promise.all([
+    count(`SELECT COUNT(*) AS n FROM users WHERE role='seller' AND account_status='active'`),
+    count(`SELECT COUNT(*) AS n FROM products WHERE moderation_status='published' AND public_visibility=1`),
+    count(`SELECT COUNT(*) AS n FROM activities WHERE is_published=1`),
+    count(`SELECT COUNT(*) AS n FROM outbound_click_events`),
+    count(`SELECT COUNT(*) AS n FROM page_view_events`),
+  ]);
   const isSuperAdmin = user.role === 'super_admin';
 
   return (

@@ -74,9 +74,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     };
     const db = getDb();
 
-    const row = db
+    const row = (await db
       .prepare(`SELECT p.*, c.slug AS category_slug FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=?`)
-      .get(id) as any;
+      .get(id)) as any;
     if (!row) return NextResponse.json({ error: 'Produk tidak ditemukan.' }, { status: 404 });
 
     const isAdmin = user.role === 'admin' || user.role === 'super_admin';
@@ -104,13 +104,13 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
             { status: 400 }
           );
         }
-        const cpUser = db
+        const cpUser = (await db
           .prepare(
             `SELECT id, display_name, whatsapp_number
              FROM users
              WHERE id=? AND account_status='active' AND role IN ('seller','admin','super_admin')`
           )
-          .get(d.contactSellerId) as any;
+          .get(d.contactSellerId)) as any;
         if (!cpUser) {
           return NextResponse.json(
             { error: 'Akun penjual/admin Contact Person tidak ditemukan atau tidak aktif.' },
@@ -130,7 +130,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         resolvedOwnerWhatsapp = normalizeIndonesianPhone(cpUser.whatsapp_number);
         resolvedContactSellerId = cpUser.id;
       } else {
-        const selfRow = db.prepare(`SELECT display_name, whatsapp_number FROM users WHERE id=?`).get(user.id) as any;
+        const selfRow = (await db.prepare(`SELECT display_name, whatsapp_number FROM users WHERE id=?`).get(user.id)) as any;
         resolvedOwnerName = resolvedOwnerName || selfRow?.display_name || user.displayName;
         if (!resolvedOwnerWhatsapp && selfRow?.whatsapp_number && isValidIndonesianPhone(selfRow.whatsapp_number)) {
           resolvedOwnerWhatsapp = normalizeIndonesianPhone(selfRow.whatsapp_number);
@@ -149,135 +149,155 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: 'Tautan Tokopedia harus berasal dari domain resmi.' }, { status: 400 });
     }
 
-    const targetCategory = db
+    const targetCategory = (await db
       .prepare(`SELECT id FROM categories WHERE slug=? AND is_active=1`)
-      .get(d.categorySlug) as any;
+      .get(d.categorySlug)) as any;
     if (!targetCategory) return NextResponse.json({ error: 'Kategori tidak tersedia.' }, { status: 400 });
 
-    const revNo = (
-      db.prepare(`SELECT COALESCE(MAX(revision_no),0)+1 AS n FROM product_revisions WHERE product_id=?`).get(id) as any
-    ).n;
+    const revNo = Number(
+      ((await db.prepare(`SELECT COALESCE(MAX(revision_no),0)+1 AS n FROM product_revisions WHERE product_id=?`).get(id)) as any)?.n || 1
+    );
     const revisionId = randomUUID();
 
     if (isLivestock) {
       if (row.owner_profile_id) {
-        db.prepare(
-          `UPDATE owner_profiles
-           SET display_name=?, whatsapp_number=?, contact_seller_id=?,
-               consent_status='granted', verification_status='verified', updated_at=CURRENT_TIMESTAMP
-           WHERE id=?`
-        ).run(resolvedOwnerName, resolvedOwnerWhatsapp, resolvedContactSellerId, row.owner_profile_id);
-      } else {
-        const newOwnerId = randomUUID();
-        db.prepare(
-          `INSERT INTO owner_profiles (
-             id, display_name, partner_group_id, whatsapp_number,
-             consent_status, verification_status, contact_seller_id, created_by
-           ) VALUES (?, ?, ?, ?, 'granted', 'verified', ?, ?)`
-        ).run(newOwnerId, resolvedOwnerName, d.partnerGroupId, resolvedOwnerWhatsapp, resolvedContactSellerId, user.id);
-        db.prepare(`UPDATE products SET owner_profile_id=? WHERE id=?`).run(newOwnerId, id);
-      }
-
-      db.prepare(
-        `UPDATE products
-         SET category_id=?, partner_group_id=?, title_id=?, description_id=?,
-             price_amount_idr=?, price_unit=?, price_type=?,
-             cattle_code=?, breed=?, sex=?, age_months=?, body_weight_kg=?,
-             health_summary_public=?, reproductive_summary_public=?,
-             moderation_status='published', public_visibility=1, updated_at=CURRENT_TIMESTAMP
-         WHERE id=?`
-      ).run(
-        targetCategory.id,
-        d.partnerGroupId,
-        d.titleId,
-        d.descriptionId,
-        d.priceAmount ?? null,
-        d.priceUnit || null,
-        d.priceType,
-        d.cattleCode || null,
-        d.breed || null,
-        d.sex || null,
-        d.ageMonths ?? null,
-        d.bodyWeightKg ?? null,
-        d.healthSummary || null,
-        d.reproductiveSummary || null,
-        id
-      );
-    } else {
-      if (resolvedOwnerName && resolvedOwnerWhatsapp) {
-        if (row.owner_profile_id) {
-          db.prepare(
+        await db
+          .prepare(
             `UPDATE owner_profiles
-             SET display_name=?, whatsapp_number=?,
+             SET display_name=?, whatsapp_number=?, contact_seller_id=?,
                  consent_status='granted', verification_status='verified', updated_at=CURRENT_TIMESTAMP
              WHERE id=?`
-          ).run(resolvedOwnerName, resolvedOwnerWhatsapp, row.owner_profile_id);
-        } else {
-          const newOwnerId = randomUUID();
-          db.prepare(
+          )
+          .run(resolvedOwnerName, resolvedOwnerWhatsapp, resolvedContactSellerId, row.owner_profile_id);
+      } else {
+        const newOwnerId = randomUUID();
+        await db
+          .prepare(
             `INSERT INTO owner_profiles (
                id, display_name, partner_group_id, whatsapp_number,
                consent_status, verification_status, contact_seller_id, created_by
-             ) VALUES (?, ?, ?, ?, 'granted', 'verified', NULL, ?)`
-          ).run(newOwnerId, resolvedOwnerName, d.partnerGroupId, resolvedOwnerWhatsapp, user.id);
-          db.prepare(`UPDATE products SET owner_profile_id=? WHERE id=?`).run(newOwnerId, id);
+             ) VALUES (?, ?, ?, ?, 'granted', 'verified', ?, ?)`
+          )
+          .run(newOwnerId, resolvedOwnerName, d.partnerGroupId, resolvedOwnerWhatsapp, resolvedContactSellerId, user.id);
+        await db.prepare(`UPDATE products SET owner_profile_id=? WHERE id=?`).run(newOwnerId, id);
+      }
+
+      await db
+        .prepare(
+          `UPDATE products
+           SET category_id=?, partner_group_id=?, title_id=?, description_id=?,
+               price_amount_idr=?, price_unit=?, price_type=?,
+               cattle_code=?, breed=?, sex=?, age_months=?, body_weight_kg=?,
+               health_summary_public=?, reproductive_summary_public=?,
+               moderation_status='published', public_visibility=1, updated_at=CURRENT_TIMESTAMP
+           WHERE id=?`
+        )
+        .run(
+          targetCategory.id,
+          d.partnerGroupId,
+          d.titleId,
+          d.descriptionId,
+          d.priceAmount ?? null,
+          d.priceUnit || null,
+          d.priceType,
+          d.cattleCode || null,
+          d.breed || null,
+          d.sex || null,
+          d.ageMonths ?? null,
+          d.bodyWeightKg ?? null,
+          d.healthSummary || null,
+          d.reproductiveSummary || null,
+          id
+        );
+    } else {
+      if (resolvedOwnerName && resolvedOwnerWhatsapp) {
+        if (row.owner_profile_id) {
+          await db
+            .prepare(
+              `UPDATE owner_profiles
+               SET display_name=?, whatsapp_number=?,
+                   consent_status='granted', verification_status='verified', updated_at=CURRENT_TIMESTAMP
+               WHERE id=?`
+            )
+            .run(resolvedOwnerName, resolvedOwnerWhatsapp, row.owner_profile_id);
+        } else {
+          const newOwnerId = randomUUID();
+          await db
+            .prepare(
+              `INSERT INTO owner_profiles (
+                 id, display_name, partner_group_id, whatsapp_number,
+                 consent_status, verification_status, contact_seller_id, created_by
+               ) VALUES (?, ?, ?, ?, 'granted', 'verified', NULL, ?)`
+            )
+            .run(newOwnerId, resolvedOwnerName, d.partnerGroupId, resolvedOwnerWhatsapp, user.id);
+          await db.prepare(`UPDATE products SET owner_profile_id=? WHERE id=?`).run(newOwnerId, id);
         }
       } else if (row.owner_profile_id) {
-        db.prepare(`UPDATE products SET owner_profile_id=NULL WHERE id=?`).run(id);
+        await db.prepare(`UPDATE products SET owner_profile_id=NULL WHERE id=?`).run(id);
       }
 
-      db.prepare(
-        `UPDATE products
-         SET category_id=?, title_id=?, description_id=?,
-             price_amount_idr=?, price_unit=?, price_type=?,
-             net_weight_kg=?,
-             ingredients_public=?, nutrition_highlights_public=?,
-             target_livestock=?, feeding_instructions_public=?, storage_instructions_public=?,
-             moderation_status='published', public_visibility=1, updated_at=CURRENT_TIMESTAMP
-         WHERE id=?`
-      ).run(
-        targetCategory.id,
-        d.titleId,
-        d.descriptionId,
-        d.priceAmount ?? null,
-        d.priceUnit || null,
-        d.priceType,
-        d.netWeightKg ?? null,
-        d.ingredients || null,
-        d.nutrition || null,
-        d.targetLivestock || null,
-        d.feedingInstructions || null,
-        d.storageInstructions || null,
-        id
-      );
+      await db
+        .prepare(
+          `UPDATE products
+           SET category_id=?, title_id=?, description_id=?,
+               price_amount_idr=?, price_unit=?, price_type=?,
+               net_weight_kg=?,
+               ingredients_public=?, nutrition_highlights_public=?,
+               target_livestock=?, feeding_instructions_public=?, storage_instructions_public=?,
+               moderation_status='published', public_visibility=1, updated_at=CURRENT_TIMESTAMP
+           WHERE id=?`
+        )
+        .run(
+          targetCategory.id,
+          d.titleId,
+          d.descriptionId,
+          d.priceAmount ?? null,
+          d.priceUnit || null,
+          d.priceType,
+          d.netWeightKg ?? null,
+          d.ingredients || null,
+          d.nutrition || null,
+          d.targetLivestock || null,
+          d.feedingInstructions || null,
+          d.storageInstructions || null,
+          id
+        );
 
-      db.prepare(`DELETE FROM marketplace_links WHERE product_id=?`).run(id);
+      await db.prepare(`DELETE FROM marketplace_links WHERE product_id=?`).run(id);
       if (d.marketplaceShopee) {
-        db.prepare(
-          `INSERT INTO marketplace_links (id, product_id, channel, destination_url, is_active) VALUES (?, ?, 'shopee', ?, 1)`
-        ).run(randomUUID(), id, d.marketplaceShopee);
+        await db
+          .prepare(
+            `INSERT INTO marketplace_links (id, product_id, channel, destination_url, is_active) VALUES (?, ?, 'shopee', ?, 1)`
+          )
+          .run(randomUUID(), id, d.marketplaceShopee);
       }
       if (d.marketplaceTokopedia) {
-        db.prepare(
-          `INSERT INTO marketplace_links (id, product_id, channel, destination_url, is_active) VALUES (?, ?, 'tokopedia', ?, 1)`
-        ).run(randomUUID(), id, d.marketplaceTokopedia);
+        await db
+          .prepare(
+            `INSERT INTO marketplace_links (id, product_id, channel, destination_url, is_active) VALUES (?, ?, 'tokopedia', ?, 1)`
+          )
+          .run(randomUUID(), id, d.marketplaceTokopedia);
       }
     }
 
     if (d.mediaUrls && d.mediaUrls.length > 0) {
-      db.prepare(`DELETE FROM product_media WHERE product_id=?`).run(id);
+      await db.prepare(`DELETE FROM product_media WHERE product_id=?`).run(id);
       const ins = db.prepare(
         `INSERT INTO product_media (id, product_id, url, alt_text, sort_order) VALUES (?, ?, ?, ?, ?)`
       );
-      d.mediaUrls.forEach((url, i) => ins.run(randomUUID(), id, url, d.titleId, i));
+      for (let i = 0; i < d.mediaUrls.length; i++) {
+        await ins.run(randomUUID(), id, d.mediaUrls[i], d.titleId, i);
+      }
     }
 
-    db.prepare(
-      `INSERT INTO product_revisions (id, product_id, submitted_by, revision_no, status, content_snapshot_json, reviewed_at)
-       VALUES (?, ?, ?, ?, 'approved', ?, CURRENT_TIMESTAMP)`
-    ).run(revisionId, id, user.id, revNo, JSON.stringify(d));
+    await db
+      .prepare(
+        `INSERT INTO product_revisions (id, product_id, submitted_by, revision_no, status, content_snapshot_json, reviewed_at)
+         VALUES (?, ?, ?, ?, 'approved', ?, CURRENT_TIMESTAMP)`
+      )
+      .run(revisionId, id, user.id, revNo, JSON.stringify(d));
 
-    audit(user.id, 'product.updated_direct', 'product', id, { revisionId, revisionNo: revNo });
+    await audit(user.id, 'product.updated_direct', 'product', id, { revisionId, revisionNo: revNo });
     revalidatePublicCatalog();
     return NextResponse.json({ ok: true, productId: id, revisionId, status: 'published' });
   } catch (e: any) {
@@ -297,9 +317,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   try {
     const { id } = await params;
     const db = getDb();
-    const row = db
+    const row = (await db
       .prepare(`SELECT id, title_id, created_by, partner_group_id FROM products WHERE id=?`)
-      .get(id) as { id: string; title_id: string; created_by: string; partner_group_id: string } | undefined;
+      .get(id)) as { id: string; title_id: string; created_by: string; partner_group_id: string } | undefined;
 
     if (!row) return NextResponse.json({ error: 'Produk tidak ditemukan.' }, { status: 404 });
 
@@ -308,14 +328,14 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Anda tidak memiliki izin menghapus produk ini.' }, { status: 403 });
     }
 
-    db.transaction(() => {
-      db.prepare(`DELETE FROM product_media WHERE product_id=?`).run(id);
-      db.prepare(`DELETE FROM marketplace_links WHERE product_id=?`).run(id);
-      db.prepare(`DELETE FROM product_revisions WHERE product_id=?`).run(id);
-      db.prepare(`DELETE FROM products WHERE id=?`).run(id);
-    })();
+    await db.transaction(async (tx) => {
+      await tx.prepare(`DELETE FROM product_media WHERE product_id=?`).run(id);
+      await tx.prepare(`DELETE FROM marketplace_links WHERE product_id=?`).run(id);
+      await tx.prepare(`DELETE FROM product_revisions WHERE product_id=?`).run(id);
+      await tx.prepare(`DELETE FROM products WHERE id=?`).run(id);
+    });
 
-    audit(user.id, 'product.deleted', 'product', id, { title: row.title_id });
+    await audit(user.id, 'product.deleted', 'product', id, { title: row.title_id });
     revalidatePublicCatalog();
     return NextResponse.json({ ok: true, id });
   } catch {

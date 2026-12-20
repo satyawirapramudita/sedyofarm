@@ -42,7 +42,7 @@ export default async function Catalog({
   const PAGE_SIZE = 12;
   const currentPage = Math.max(1, Number(sp.page || 1) || 1);
 
-  const products = publicProducts({
+  const products = await publicProducts({
     q: sp.q,
     category: sp.category,
     group: sp.group,
@@ -56,22 +56,22 @@ export default async function Catalog({
   });
 
   const db = getDb();
-  const groups = db
-    .prepare(`SELECT slug, name_id FROM partner_groups WHERE kind='farmer_group'`)
-    .all() as Array<{ slug: string; name_id: string }>;
-
-  // Determine which innovation categories currently have at least 1 visible non-sold product
-  const visibleCatRows = db
-    .prepare(
-      `SELECT c.slug, COUNT(*) AS cnt
-       FROM products p
-       JOIN categories c ON c.id = p.category_id
-       WHERE p.moderation_status = 'published'
-         AND p.public_visibility = 1
-         AND p.availability_status != 'sold'
-       GROUP BY c.slug`
-    )
-    .all() as Array<{ slug: string; cnt: number }>;
+  const [groups, visibleCatRows] = await Promise.all([
+    db
+      .prepare(`SELECT slug, name_id FROM partner_groups WHERE kind='farmer_group'`)
+      .all() as Promise<Array<{ slug: string; name_id: string }>>,
+    db
+      .prepare(
+        `SELECT c.slug, COUNT(*) AS cnt
+         FROM products p
+         JOIN categories c ON c.id = p.category_id
+         WHERE p.moderation_status = 'published'
+           AND p.public_visibility = 1
+           AND p.availability_status != 'sold'
+         GROUP BY c.slug`
+      )
+      .all() as Promise<Array<{ slug: string; cnt: number }>>,
+  ]);
 
   const visibleCatSet = new Set(visibleCatRows.map((r) => r.slug));
   const totalVisibleCount = visibleCatRows.reduce((sum, r) => sum + Number(r.cnt || 0), 0);

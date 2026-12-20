@@ -18,9 +18,9 @@ export const revalidate = 60;
  * - Institutional partner footer band (Pemerintah Kalurahan Banyurejo & FKH UGM)
  */
 export default async function Partners({ params }: { params: Promise<{ locale: string }> }) {
-  if (!isCmsPageVisible('partners')) notFound();
+  if (!(await isCmsPageVisible('partners'))) notFound();
   const { locale } = await params;
-  const siteImg = getSiteImages();
+  const siteImg = await getSiteImages();
 
   const collaborators = [
     {

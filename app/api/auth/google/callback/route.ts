@@ -10,10 +10,10 @@ export async function GET(req:NextRequest){
   if(!tokenRes.ok)return fail('token-failed');const token=await tokenRes.json();
   const infoRes=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:`Bearer ${token.access_token}`}});if(!infoRes.ok)return fail('profile-failed');const info=await infoRes.json();
   if(!info.email||!info.email_verified||!info.sub)return fail('email-not-verified');const db=getDb();
-  const user=db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?) OR google_subject=?`).get(info.email,info.sub) as any;
-  if(!user){const group=db.prepare(`SELECT id FROM partner_groups WHERE slug='sedyo-makmur'`).get() as any;const id=randomUUID();db.prepare(`INSERT INTO users (id,email,google_subject,password_hash,display_name,role,account_status,partner_group_id) VALUES (?,?,?,?,?,'pending_seller','pending',?)`).run(id,info.email.toLowerCase(),info.sub,`google:${randomUUID()}`,info.name||info.email,group?.id||null);audit(id,'seller.google_registered','user',id,{provider:'google'});}
-  else if(!user.google_subject){db.prepare(`UPDATE users SET google_subject=? WHERE id=?`).run(info.sub,user.id);}
-  const refreshed=db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?)`).get(info.email) as any;
+  const user=(await db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?) OR google_subject=?`).get(info.email,info.sub)) as any;
+  if(!user){const group=(await db.prepare(`SELECT id FROM partner_groups WHERE slug='sedyo-makmur'`).get()) as any;const id=randomUUID();await db.prepare(`INSERT INTO users (id,email,google_subject,password_hash,display_name,role,account_status,partner_group_id) VALUES (?,?,?,?,?,'pending_seller','pending',?)`).run(id,info.email.toLowerCase(),info.sub,`google:${randomUUID()}`,info.name||info.email,group?.id||null);await audit(id,'seller.google_registered','user',id,{provider:'google'});}
+  else if(!user.google_subject){await db.prepare(`UPDATE users SET google_subject=? WHERE id=?`).run(info.sub,user.id);}
+  const refreshed=(await db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?)`).get(info.email)) as any;
   const destination=refreshed.account_status==='active'?(refreshed.role==='admin'||refreshed.role==='super_admin'?'/admin/dashboard':'/seller/dashboard'):'/auth/complete';
   const response=NextResponse.redirect(new URL(destination,req.url));
   if(refreshed.account_status==='active'||refreshed.account_status==='pending')await createSession({id:refreshed.id,email:refreshed.email,displayName:refreshed.display_name,role:refreshed.role,accountStatus:refreshed.account_status,partnerGroupId:refreshed.partner_group_id});

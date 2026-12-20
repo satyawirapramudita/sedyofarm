@@ -23,7 +23,7 @@ export default async function ProductDetail({
   params: Promise<{ locale: string; slug: string }>;
 }) {
   const { locale, slug } = await params;
-  const p = getProductBySlug(slug, 'id');
+  const p = await getProductBySlug(slug, 'id');
   if (!p) notFound();
 
   const links = (p.marketplaceLinks || []) as Array<{ channel: string; url: string }>;

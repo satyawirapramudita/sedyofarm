@@ -32,7 +32,7 @@ export async function GET() {
     );
   }
 
-  const rows = getDb()
+  const rows = await getDb()
     .prepare(
       `SELECT id, email, display_name, role, account_status, whatsapp_number, created_at
        FROM users
@@ -64,14 +64,14 @@ export async function POST(req: NextRequest) {
     const cleanedEmail = d.email.toLowerCase();
     const normalizedWa = normalizeIndonesianPhone(d.whatsapp);
 
-    const dupEmail = db
+    const dupEmail = await db
       .prepare(`SELECT id FROM users WHERE lower(email) = lower(?)`)
       .get(cleanedEmail);
     if (dupEmail) {
       return NextResponse.json({ error: 'Email sudah terdaftar pada akun lain.' }, { status: 400 });
     }
 
-    const dupWa = db
+    const dupWa = await db
       .prepare(`SELECT id FROM users WHERE whatsapp_number = ?`)
       .get(normalizedWa);
     if (dupWa) {
@@ -85,14 +85,16 @@ export async function POST(req: NextRequest) {
     const passwordHash = bcrypt.hashSync(d.password, 10);
 
     // Role is strictly hardcoded to 'admin' to prevent privilege escalation
-    db.prepare(
-      `INSERT INTO users (
-         id, email, password_hash, display_name, role, account_status,
-         partner_group_id, whatsapp_number, whatsapp_verified
-       ) VALUES (?, ?, ?, ?, 'admin', ?, NULL, ?, 1)`
-    ).run(id, cleanedEmail, passwordHash, d.displayName, d.accountStatus, normalizedWa);
+    await db
+      .prepare(
+        `INSERT INTO users (
+           id, email, password_hash, display_name, role, account_status,
+           partner_group_id, whatsapp_number, whatsapp_verified
+         ) VALUES (?, ?, ?, ?, 'admin', ?, NULL, ?, 1)`
+      )
+      .run(id, cleanedEmail, passwordHash, d.displayName, d.accountStatus, normalizedWa);
 
-    audit(actor.id, 'admin.created_by_super_admin', 'user', id, {
+    await audit(actor.id, 'admin.created_by_super_admin', 'user', id, {
       email: cleanedEmail,
       accountStatus: d.accountStatus,
     });
@@ -114,7 +116,7 @@ export async function POST(req: NextRequest) {
     );
   } catch (e: any) {
     const msg =
-      e?.code === 'SQLITE_CONSTRAINT_UNIQUE'
+      e?.code === '23505'
         ? 'Email atau nomor WhatsApp sudah terdaftar.'
         : e?.issues?.[0]?.message || 'Gagal membuat akun admin baru.';
     return NextResponse.json({ error: msg }, { status: 400 });

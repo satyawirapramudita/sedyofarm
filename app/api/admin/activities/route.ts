@@ -17,15 +17,17 @@ export async function GET() {
 
   try {
     const db = getDb();
-    const activities = db
-      .prepare(
-        `SELECT a.*, g.name_id AS group_name
-         FROM activities a
-         LEFT JOIN partner_groups g ON g.id = a.partner_group_id
-         ORDER BY COALESCE(a.event_date, a.created_at) DESC, a.created_at DESC`
-      )
-      .all();
-    const groups = db.prepare(`SELECT id, name_id FROM partner_groups ORDER BY name_id ASC`).all();
+    const [activities, groups] = await Promise.all([
+      db
+        .prepare(
+          `SELECT a.*, g.name_id AS group_name
+           FROM activities a
+           LEFT JOIN partner_groups g ON g.id = a.partner_group_id
+           ORDER BY COALESCE(a.event_date, a.created_at::text) DESC, a.created_at DESC`
+        )
+        .all(),
+      db.prepare(`SELECT id, name_id FROM partner_groups ORDER BY name_id ASC`).all(),
+    ]);
     return NextResponse.json({ activities, groups });
   } catch (err) {
     console.error('[GET /api/admin/activities] Failed to load activities:', err);
@@ -48,7 +50,7 @@ export async function POST(req: NextRequest) {
     const db = getDb();
 
     if (d.partnerGroupId) {
-      const grp = db.prepare(`SELECT id FROM partner_groups WHERE id=?`).get(d.partnerGroupId);
+      const grp = await db.prepare(`SELECT id FROM partner_groups WHERE id=?`).get(d.partnerGroupId);
       if (!grp) {
         return NextResponse.json({ error: 'Kelompok mitra tidak ditemukan.' }, { status: 400 });
       }
@@ -57,28 +59,30 @@ export async function POST(req: NextRequest) {
     const id = randomUUID();
     const slug = `${slugify(d.titleId)}-${id.slice(0, 6)}`;
 
-    db.prepare(
-      `INSERT INTO activities (
-        id, partner_group_id, slug, title_id, title_en,
-        summary_id, summary_en, body_id, image_url, image_caption, gallery_urls_json, event_date, is_published
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      d.partnerGroupId || null,
-      slug,
-      d.titleId,
-      d.titleEn || '',
-      d.summaryId,
-      d.summaryEn || '',
-      d.bodyId || '',
-      d.imageUrl || null,
-      d.imageCaption || '',
-      JSON.stringify(d.galleryUrls || []),
-      d.eventDate || null,
-      d.isPublished ? 1 : 0
-    );
+    await db
+      .prepare(
+        `INSERT INTO activities (
+          id, partner_group_id, slug, title_id, title_en,
+          summary_id, summary_en, body_id, image_url, image_caption, gallery_urls_json, event_date, is_published
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        d.partnerGroupId || null,
+        slug,
+        d.titleId,
+        d.titleEn || '',
+        d.summaryId,
+        d.summaryEn || '',
+        d.bodyId || '',
+        d.imageUrl || null,
+        d.imageCaption || '',
+        JSON.stringify(d.galleryUrls || []),
+        d.eventDate || null,
+        d.isPublished ? 1 : 0
+      );
 
-    audit(user.id, 'activity.created', 'activity', id, { slug, isPublished: d.isPublished });
+    await audit(user.id, 'activity.created', 'activity', id, { slug, isPublished: d.isPublished });
     return NextResponse.json({ ok: true, id, slug }, { status: 201 });
   } catch (err: any) {
     if (err?.issues?.[0]?.message) {

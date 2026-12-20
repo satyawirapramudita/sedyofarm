@@ -23,32 +23,33 @@ export async function GET() {
     return NextResponse.json({ error: 'Akses ditolak. Fitur CMS khusus Super Admin.' }, { status: 403 });
   }
 
-  ensureMainCmsPages();
+  await ensureMainCmsPages();
   const db = getDb();
-  const rawPages = db
-    .prepare(
-      `SELECT page_key, title_id, is_visible, updated_at
-       FROM cms_pages
-       WHERE page_key IN ('home','partners','activities','products')
-       ORDER BY CASE page_key
-         WHEN 'home' THEN 1
-         WHEN 'partners' THEN 2
-         WHEN 'activities' THEN 3
-         WHEN 'products' THEN 4
-         ELSE 99
-       END`
-    )
-    .all() as Array<{ page_key: string; title_id: string; is_visible: number; updated_at?: string }>;
+  const [rawPages, settings] = await Promise.all([
+    db
+      .prepare(
+        `SELECT page_key, title_id, is_visible, updated_at
+         FROM cms_pages
+         WHERE page_key IN ('home','partners','activities','products')
+         ORDER BY CASE page_key
+           WHEN 'home' THEN 1
+           WHEN 'partners' THEN 2
+           WHEN 'activities' THEN 3
+           WHEN 'products' THEN 4
+           ELSE 99
+         END`
+      )
+      .all() as Promise<Array<{ page_key: string; title_id: string; is_visible: number; updated_at?: string }>>,
+    db
+      .prepare(`SELECT setting_key, CASE WHEN is_sensitive=1 THEN '' ELSE setting_value END AS setting_value, is_sensitive FROM system_settings`)
+      .all(),
+  ]);
 
   const pages = rawPages.map((p) => ({
     ...p,
     is_visible: p.page_key === 'products' ? 1 : p.is_visible,
     locked: p.page_key === 'products',
   }));
-
-  const settings = db
-    .prepare(`SELECT setting_key, CASE WHEN is_sensitive=1 THEN '' ELSE setting_value END setting_value, is_sensitive FROM system_settings`)
-    .all();
 
   return NextResponse.json({ pages, settings });
 }
@@ -73,15 +74,17 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    ensureMainCmsPages();
+    await ensureMainCmsPages();
     const db = getDb();
-    db.prepare(
-      `UPDATE cms_pages
-       SET is_visible = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE page_key = ?`
-    ).run(d.isVisible ? 1 : 0, u.id, d.pageKey);
+    await db
+      .prepare(
+        `UPDATE cms_pages
+         SET is_visible = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE page_key = ?`
+      )
+      .run(d.isVisible ? 1 : 0, u.id, d.pageKey);
 
-    audit(u.id, 'cms.visibility_toggled', 'cms_page', d.pageKey, { isVisible: d.isVisible });
+    await audit(u.id, 'cms.visibility_toggled', 'cms_page', d.pageKey, { isVisible: d.isVisible });
     revalidatePublicCms();
     return NextResponse.json({ ok: true, pageKey: d.pageKey, isVisible: d.isVisible });
   } catch (e: any) {

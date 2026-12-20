@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getDb } from './db';
 
 export const SITE_IMAGE_SLOTS = [
   // Home (/id)
@@ -58,12 +59,9 @@ const DEFAULT_IMAGES: SiteImagesMap = {
 };
 
 export const SITE_IMAGES_CONFIG_PATH = path.join(process.cwd(), 'lib', 'site-images.json');
+const SETTING_KEY = 'site_images_json';
 
-/**
- * Reads the centralized static image assignments from `lib/site-images.json`,
- * falling back safely to defaults for any missing key.
- */
-export function getSiteImages(): SiteImagesMap {
+function readFileDefaults(): SiteImagesMap {
   try {
     const raw = fs.readFileSync(SITE_IMAGES_CONFIG_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<SiteImagesMap>;
@@ -74,8 +72,49 @@ export function getSiteImages(): SiteImagesMap {
 }
 
 /**
- * Persists an updated image mapping to `lib/site-images.json`.
+ * Reads static image assignments: merges built-in `lib/site-images.json` defaults
+ * with any persisted Super Admin overrides stored in Supabase PostgreSQL (`system_settings`).
  */
-export function saveSiteImages(nextMap: SiteImagesMap) {
-  fs.writeFileSync(SITE_IMAGES_CONFIG_PATH, `${JSON.stringify(nextMap, null, 2)}\n`, 'utf8');
+export async function getSiteImages(): Promise<SiteImagesMap> {
+  const base = readFileDefaults();
+  if (!process.env.DATABASE_URL) return base;
+  try {
+    const row = (await getDb()
+      .prepare(`SELECT setting_value FROM system_settings WHERE setting_key = ?`)
+      .get(SETTING_KEY)) as { setting_value?: string } | undefined;
+    if (row?.setting_value) {
+      const parsed = JSON.parse(row.setting_value) as Partial<SiteImagesMap>;
+      return { ...base, ...parsed };
+    }
+  } catch {
+    // Fall back gracefully to file defaults
+  }
+  return base;
+}
+
+/**
+ * Persists updated image mappings into PostgreSQL (`system_settings`) so changes
+ * survive across Vercel serverless invocations, and mirrors to `lib/site-images.json` in dev.
+ */
+export async function saveSiteImages(nextMap: SiteImagesMap, updatedBy?: string) {
+  const serialized = JSON.stringify(nextMap);
+  if (process.env.DATABASE_URL) {
+    await getDb()
+      .prepare(
+        `INSERT INTO system_settings (setting_key, setting_value, is_sensitive, updated_by, updated_at)
+         VALUES (?, ?, 0, ?, NOW())
+         ON CONFLICT (setting_key) DO UPDATE SET
+           setting_value = EXCLUDED.setting_value,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = NOW()`
+      )
+      .run(SETTING_KEY, serialized, updatedBy || null);
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      fs.writeFileSync(SITE_IMAGES_CONFIG_PATH, `${JSON.stringify(nextMap, null, 2)}\n`, 'utf8');
+    } catch {
+      // Ignore read-only filesystem
+    }
+  }
 }

@@ -1,53 +1,166 @@
-import Database from 'better-sqlite3';
-import fs from 'node:fs';
-import path from 'node:path';
+import { Pool, type PoolClient, type QueryResult } from 'pg';
+import { randomUUID } from 'node:crypto';
 
-declare global { var __banyurejoDb: Database.Database | undefined }
-
-export function getDb() {
-  if (global.__banyurejoDb) return global.__banyurejoDb;
-  const configured = process.env.DATABASE_PATH || './database/banyurejo.sqlite';
-  const dbPath = path.isAbsolute(configured) ? configured : path.join(process.cwd(), configured);
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  const schemaPath = path.join(process.cwd(), 'database', 'schema.sql');
-  db.exec(fs.readFileSync(schemaPath, 'utf8'));
-  const userColumns = db.prepare(`PRAGMA table_info(users)`).all() as any[];
-  if (!userColumns.some((c:any) => c.name === 'google_subject')) { try { db.exec(`ALTER TABLE users ADD COLUMN google_subject TEXT`); } catch {} }
-  const ownerColumns = db.prepare(`PRAGMA table_info(owner_profiles)`).all() as any[];
-  if (!ownerColumns.some((c:any) => c.name === 'contact_seller_id')) { try { db.exec(`ALTER TABLE owner_profiles ADD COLUMN contact_seller_id TEXT REFERENCES users(id)`); } catch {} }
-  const actColumns = db.prepare(`PRAGMA table_info(activities)`).all() as any[];
-  if (!actColumns.some((c:any) => c.name === 'image_caption')) { try { db.exec(`ALTER TABLE activities ADD COLUMN image_caption TEXT NOT NULL DEFAULT ''`); } catch {} }
-  if (!actColumns.some((c:any) => c.name === 'gallery_urls_json')) { try { db.exec(`ALTER TABLE activities ADD COLUMN gallery_urls_json TEXT NOT NULL DEFAULT '[]'`); } catch {} }
-  const cmsColumns = db.prepare(`PRAGMA table_info(cms_pages)`).all() as any[];
-  if (!cmsColumns.some((c:any) => c.name === 'is_visible')) { try { db.exec(`ALTER TABLE cms_pages ADD COLUMN is_visible INTEGER NOT NULL DEFAULT 1`); } catch {} }
-  const prodColumns = db.prepare(`PRAGMA table_info(products)`).all() as any[];
-  if (!prodColumns.some((c:any) => c.name === 'price_unit')) { try { db.exec(`ALTER TABLE products ADD COLUMN price_unit TEXT`); } catch {} }
-  const ensureCms = db.prepare(`INSERT OR IGNORE INTO cms_pages (id,page_key,title_id,is_visible) VALUES (?,?,?,1)`);
-  [
-    ['cms-about-program', 'about-program', 'Tentang Program'],
-    ['cms-sedyo-makmur', 'sedyo-makmur', 'Profil Sedyo Makmur'],
-    ['cms-sedyo-manunggal', 'sedyo-manunggal', 'Profil Sedyo Manunggal'],
-    ['cms-banyurejo', 'banyurejo', 'Profil Kalurahan Banyurejo'],
-    ['cms-research', 'research', 'Riset & Inovasi'],
-    ['cms-contact', 'contact', 'Kontak Resmi'],
-  ].forEach(([id, key, title]) => ensureCms.run(id, key, title));
-  // Ensure canonical Padukuhan addresses for partner livestock groups
-  db.prepare(`UPDATE partner_groups SET location=? WHERE slug='sedyo-makmur'`).run('Padukuhan Nglengsi Wetan, Kalurahan Banyurejo, Kapanewon Tempel, Sleman');
-  db.prepare(`UPDATE partner_groups SET location=? WHERE slug='sedyo-manunggal'`).run('Padukuhan Nglengsi Kulon, Kalurahan Banyurejo, Kapanewon Tempel, Sleman');
-  // Ensure seller-managed livestock categories (Pedet, Pejantan, Indukan) exist idempotently
-  const ensureCat = db.prepare(`INSERT OR IGNORE INTO categories (id,slug,name_id,name_en,sort_order,is_active,commercialization_required) VALUES (?,?,?,?,?,?,0)`);
-  ensureCat.run('cat-cattle', 'pedet-sapi', 'Pedet', 'Calves', 1, 1);
-  ensureCat.run('cat-bull', 'pejantan-sapi', 'Pejantan', 'Bulls', 2, 1);
-  ensureCat.run('cat-cow', 'indukan-sapi', 'Indukan', 'Cows / Dams', 3, 1);
-  global.__banyurejoDb = db;
-  return db;
+declare global {
+  var __sedyofarmPool: Pool | undefined;
 }
 
-export function audit(actorId: string | null, action: string, entityType: string, entityId?: string | null, detail: Record<string, unknown> = {}) {
-  const db = getDb();
-  db.prepare(`INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)`)
-    .run(crypto.randomUUID(), actorId, action, entityType, entityId || null, JSON.stringify(detail));
+/**
+ * Translates positional `?` placeholders and minor SQLite idioms into standard
+ * PostgreSQL `$1, $2, ...` parameterized SQL while preserving string literals.
+ */
+function toPostgresSql(sql: string): string {
+  let normalized = sql
+    .replace(/INSERT\s+OR\s+IGNORE\s+INTO/gi, 'INSERT INTO')
+    .replace(/datetime\('now',\s*'-14 days'\)/gi, "NOW() - INTERVAL '14 days'")
+    .replace(/date\(created_at\)/gi, "TO_CHAR(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')");
+
+  // If original used INSERT OR IGNORE and has no ON CONFLICT clause, append ON CONFLICT DO NOTHING
+  if (/INSERT\s+OR\s+IGNORE\s+INTO/i.test(sql) && !/ON\s+CONFLICT/i.test(normalized)) {
+    normalized = `${normalized.trim().replace(/;$/, '')} ON CONFLICT DO NOTHING`;
+  }
+
+  let paramIndex = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let out = '';
+
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      out += ch;
+    } else if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      out += ch;
+    } else if (ch === '?' && !inSingle && !inDouble) {
+      paramIndex += 1;
+      out += `$${paramIndex}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function createPool(): Pool {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error(
+      'DATABASE_URL environment variable is required. Set your Supabase PostgreSQL Transaction Pooler URL in .env.local or Vercel Environment Variables.'
+    );
+  }
+  const isLocal =
+    connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
+
+  return new Pool({
+    connectionString,
+    max: process.env.NODE_ENV === 'production' ? 5 : 10,
+    idleTimeoutMillis: 15_000,
+    connectionTimeoutMillis: 10_000,
+    ssl: isLocal ? false : { rejectUnauthorized: false },
+  });
+}
+
+export function getPool(): Pool {
+  if (!global.__sedyofarmPool) {
+    global.__sedyofarmPool = createPool();
+  }
+  return global.__sedyofarmPool;
+}
+
+export interface PreparedStatement {
+  get<T = any>(...params: any[]): Promise<T | undefined>;
+  all<T = any>(...params: any[]): Promise<T[]>;
+  run(...params: any[]): Promise<{ changes: number }>;
+}
+
+export interface DbClient {
+  prepare(sql: string): PreparedStatement;
+  query<T = any>(sql: string, params?: any[]): Promise<T[]>;
+  transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T>;
+}
+
+function wrapRunner(runner: Pool | PoolClient): DbClient {
+  const client: DbClient = {
+    prepare(sql: string): PreparedStatement {
+      const pgSql = toPostgresSql(sql);
+      return {
+        async get<T = any>(...params: any[]): Promise<T | undefined> {
+          const res: QueryResult = await runner.query(pgSql, params);
+          return res.rows[0] as T | undefined;
+        },
+        async all<T = any>(...params: any[]): Promise<T[]> {
+          const res: QueryResult = await runner.query(pgSql, params);
+          return res.rows as T[];
+        },
+        async run(...params: any[]): Promise<{ changes: number }> {
+          const res: QueryResult = await runner.query(pgSql, params);
+          return { changes: res.rowCount ?? 0 };
+        },
+      };
+    },
+    async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+      const res: QueryResult = await runner.query(toPostgresSql(sql), params);
+      return res.rows as T[];
+    },
+    async transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
+      const pool = getPool();
+      const conn = await pool.connect();
+      try {
+        await conn.query('BEGIN');
+        const result = await fn(wrapRunner(conn));
+        await conn.query('COMMIT');
+        return result;
+      } catch (err) {
+        await conn.query('ROLLBACK');
+        throw err;
+      } finally {
+        conn.release();
+      }
+    },
+  };
+  return client;
+}
+
+/**
+ * Returns the async PostgreSQL database wrapper backed by a serverless-safe connection pool.
+ */
+export function getDb(): DbClient {
+  return wrapRunner(getPool());
+}
+
+/**
+ * Writes an audit trail entry to `audit_logs`.
+ * Best-effort: logs errors without crashing primary business transactions.
+ */
+export async function audit(
+  actorId: string | null,
+  action: string,
+  entityType: string,
+  entityId?: string | null,
+  detail: Record<string, unknown> = {}
+): Promise<void> {
+  try {
+    const db = getDb();
+    await db
+      .prepare(
+        `INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, detail_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(randomUUID(), actorId, action, entityType, entityId || null, JSON.stringify(detail));
+  } catch (err) {
+    console.error('[audit] Failed to persist audit log:', err);
+  }
+}
+
+/**
+ * Gracefully drains and closes the shared PostgreSQL connection pool (used by CLI scripts).
+ */
+export async function closeDb(): Promise<void> {
+  if (global.__sedyofarmPool) {
+    const pool = global.__sedyofarmPool;
+    global.__sedyofarmPool = undefined;
+    await pool.end();
+  }
 }

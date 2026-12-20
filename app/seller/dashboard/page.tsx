@@ -21,39 +21,26 @@ export default async function SellerDashboard() {
   if (!['seller', 'admin', 'super_admin'].includes(user.role)) redirect('/seller/pending');
 
   const db = getDb();
-  const availableCount = Number(
-    (
-      db
-        .prepare(`SELECT COUNT(*) AS n FROM products WHERE created_by=? AND availability_status='available'`)
-        .get(user.id) as any
-    )?.n || 0
-  );
-  const soldCount = Number(
-    (
-      db
-        .prepare(`SELECT COUNT(*) AS n FROM products WHERE created_by=? AND availability_status='sold'`)
-        .get(user.id) as any
-    )?.n || 0
-  );
-  const totalCount = Number(
-    (db.prepare(`SELECT COUNT(*) AS n FROM products WHERE created_by=?`).get(user.id) as any)?.n || 0
-  );
-
-  const recent = db
-    .prepare(
-      `SELECT p.id, p.title_id, p.cattle_code, p.age_months, p.sex, p.body_weight_kg,
-              p.availability_status, p.price_amount_idr, p.updated_at, c.name_id AS category
-       FROM products p
-       JOIN categories c ON c.id=p.category_id
-       WHERE p.created_by=?
-       ORDER BY p.updated_at DESC
-       LIMIT 5`
-    )
-    .all(user.id) as any[];
-
-  const group = db
-    .prepare(`SELECT name_id, location FROM partner_groups WHERE id=?`)
-    .get(user.partnerGroupId || '') as any;
+  const [availRow, soldRow, totalRow, recent, group] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS n FROM products WHERE created_by=? AND availability_status='available'`).get(user.id) as Promise<any>,
+    db.prepare(`SELECT COUNT(*) AS n FROM products WHERE created_by=? AND availability_status='sold'`).get(user.id) as Promise<any>,
+    db.prepare(`SELECT COUNT(*) AS n FROM products WHERE created_by=?`).get(user.id) as Promise<any>,
+    db
+      .prepare(
+        `SELECT p.id, p.title_id, p.cattle_code, p.age_months, p.sex, p.body_weight_kg,
+                p.availability_status, p.price_amount_idr, p.updated_at, c.name_id AS category
+         FROM products p
+         JOIN categories c ON c.id=p.category_id
+         WHERE p.created_by=?
+         ORDER BY p.updated_at DESC
+         LIMIT 5`
+      )
+      .all(user.id) as Promise<any[]>,
+    db.prepare(`SELECT name_id, location FROM partner_groups WHERE id=?`).get(user.partnerGroupId || '') as Promise<any>,
+  ]);
+  const availableCount = Number(availRow?.n || 0);
+  const soldCount = Number(soldRow?.n || 0);
+  const totalCount = Number(totalRow?.n || 0);
 
   const firstName = user.displayName.split(' ')[0];
   const shortGroupName = (group?.name_id || 'Mitra Banyurejo').replace(/^Kelompok Ternak\s+/i, '');

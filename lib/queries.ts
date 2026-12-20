@@ -20,13 +20,13 @@ export interface PublicProductFilters {
  * Fetches published public products with full filtering (keyword, category,
  * partner group, availability, cattle sex, age range, and weight range).
  */
-export function publicProducts(filters: PublicProductFilters = {}) {
+export async function publicProducts(filters: PublicProductFilters = {}) {
   const db = getDb();
   const where = [`p.moderation_status='published'`, `p.public_visibility=1`];
   const params: any[] = [];
 
   if (filters.q) {
-    where.push(`(p.title_id LIKE ? OR p.description_id LIKE ? OR COALESCE(p.cattle_code,'') LIKE ?)`);
+    where.push(`(p.title_id ILIKE ? OR p.description_id ILIKE ? OR COALESCE(p.cattle_code,'') ILIKE ?)`);
     params.push(`%${filters.q}%`, `%${filters.q}%`, `%${filters.q}%`);
   }
   if (filters.category) {
@@ -65,7 +65,7 @@ export function publicProducts(filters: PublicProductFilters = {}) {
     params.push(filters.maxWeight);
   }
 
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT p.*, c.slug AS category_slug, c.name_id AS category_name_id, c.name_en AS category_name_en,
               g.slug AS group_slug, g.name_id AS group_name_id, g.name_en AS group_name_en, g.location AS group_location,
@@ -80,7 +80,25 @@ export function publicProducts(filters: PublicProductFilters = {}) {
        WHERE ${where.join(' AND ')}
        ORDER BY p.is_featured DESC, p.created_at DESC`
     )
-    .all(...params) as ProductRow[];
+    .all(...params)) as ProductRow[];
+
+  const productIds = rows.map((r) => r.id);
+  const linksByProduct = new Map<string, Array<{ channel: string; url: string }>>();
+  if (productIds.length > 0) {
+    const placeholders = productIds.map(() => '?').join(',');
+    const allLinks = await db
+      .prepare(
+        `SELECT product_id, channel, destination_url AS url
+         FROM marketplace_links
+         WHERE product_id IN (${placeholders}) AND is_active=1`
+      )
+      .all(...productIds);
+    for (const l of allLinks) {
+      const arr = linksByProduct.get(l.product_id) || [];
+      arr.push({ channel: l.channel, url: l.url });
+      linksByProduct.set(l.product_id, arr);
+    }
+  }
 
   return rows.map((r: any) => ({
     id: r.id,
@@ -98,7 +116,7 @@ export function publicProducts(filters: PublicProductFilters = {}) {
     imageAlt: r.image_alt || r.title_id,
     featured: Boolean(r.is_featured),
     isDemo: Boolean(r.is_demo),
-    priceAmount: r.price_amount_idr,
+    priceAmount: r.price_amount_idr != null ? Number(r.price_amount_idr) : null,
     priceUnit: r.price_unit || null,
     priceType: r.price_type,
     cattle: {
@@ -131,11 +149,7 @@ export function publicProducts(filters: PublicProductFilters = {}) {
       r.owner_name && r.owner_verification === 'verified'
         ? { name: r.owner_name, barnPatch: r.owner_barn_patch, verified: true }
         : null,
-    marketplaceLinks: !r.is_demo
-      ? db
-          .prepare(`SELECT channel, destination_url AS url FROM marketplace_links WHERE product_id=? AND is_active=1`)
-          .all(r.id)
-      : [],
+    marketplaceLinks: !r.is_demo ? linksByProduct.get(r.id) || [] : [],
     createdAt: r.created_at,
   }));
 }
@@ -144,12 +158,13 @@ export function publicProducts(filters: PublicProductFilters = {}) {
  * Fetches a single published product by slug, including sold items so direct URL
  * access remains available while displaying the "Terjual" state.
  */
-export function getProductBySlug(slug: string, locale = 'id') {
-  const item = publicProducts({ locale, includeSold: true }).find((p) => p.slug === slug);
+export async function getProductBySlug(slug: string, locale = 'id') {
+  const all = await publicProducts({ locale, includeSold: true });
+  const item = all.find((p) => p.slug === slug);
   if (!item) return null;
-  const media = getDb()
+  const media = (await getDb()
     .prepare(`SELECT id, url, alt_text AS alt FROM product_media WHERE product_id=? ORDER BY sort_order ASC`)
-    .all(item.id) as Array<{ id: string; url: string; alt: string | null }>;
+    .all(item.id)) as Array<{ id: string; url: string; alt: string | null }>;
   return { ...item, media };
 }
 
@@ -160,23 +175,32 @@ export type PublicPageVisibility = {
   products: true;
 };
 
-const MAIN_CMS_PAGES: Array<{ key: 'home' | 'partners' | 'activities' | 'products'; title: string; body: string }> = [
+const MAIN_CMS_PAGES: Array<{
+  id: string;
+  key: 'home' | 'partners' | 'activities' | 'products';
+  title: string;
+  body: string;
+}> = [
   {
+    id: 'cms-home',
     key: 'home',
     title: 'Home (Halaman Utama)',
     body: 'Halaman utama Aksara Peduli FKH UGM. Jika dinonaktifkan, pengunjung melihat versi Empty State.',
   },
   {
+    id: 'cms-partners',
     key: 'partners',
     title: 'Kolaborator',
     body: 'Halaman profil Kelompok Ternak Sedyo Makmur & Sedyo Manunggal. Jika dinonaktifkan, akses dan menu disembunyikan.',
   },
   {
+    id: 'cms-activities',
     key: 'activities',
     title: 'Kegiatan',
     body: 'Halaman dokumentasi kegiatan lapangan Aksara. Jika dinonaktifkan, akses dan menu disembunyikan.',
   },
   {
+    id: 'cms-products',
     key: 'products',
     title: 'Produk',
     body: 'Halaman katalog produk inti (Pakan, Inseminator, Tali Medis, & Ternak Sapi). Selalu aktif dan tidak dapat dinonaktifkan.',
@@ -187,56 +211,68 @@ const MAIN_CMS_PAGES: Array<{ key: 'home' | 'partners' | 'activities' | 'product
  * Ensures the 4 canonical main public page keys (home, partners, activities, products)
  * exist in `cms_pages` and that `products` is always enabled.
  */
-export function ensureMainCmsPages() {
+export async function ensureMainCmsPages() {
   const db = getDb();
   const ins = db.prepare(
-    `INSERT OR IGNORE INTO cms_pages (page_key, title_id, title_en, body_id, body_en, is_visible)
-     VALUES (?, ?, ?, ?, ?, 1)`
+    `INSERT INTO cms_pages (id, page_key, title_id, title_en, body_id, body_en, is_visible)
+     VALUES (?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT (page_key) DO NOTHING`
   );
   for (const p of MAIN_CMS_PAGES) {
-    ins.run(p.key, p.title, p.title, p.body, p.body);
+    await ins.run(p.id, p.key, p.title, p.title, p.body, p.body);
   }
-  // Enforce invariant: products can never be disabled
-  db.prepare(`UPDATE cms_pages SET is_visible = 1 WHERE page_key = 'products' AND is_visible = 0`).run();
+  await db.prepare(`UPDATE cms_pages SET is_visible = 1 WHERE page_key = 'products' AND is_visible = 0`).run();
 }
 
-export function cmsPage(key: string) {
-  return (getDb().prepare('SELECT * FROM cms_pages WHERE page_key=?').get(key) as any) || null;
+export async function cmsPage(key: string) {
+  return (await getDb().prepare('SELECT * FROM cms_pages WHERE page_key=?').get(key)) || null;
 }
 
 /**
  * Checks whether a public page key is currently visible (controlled by Super Admin CMS).
  * The `products` page is always visible and cannot be disabled.
  */
-export function isCmsPageVisible(key: string): boolean {
+export async function isCmsPageVisible(key: string): Promise<boolean> {
   if (key === 'products') return true;
-  ensureMainCmsPages();
-  const row = getDb()
-    .prepare('SELECT is_visible FROM cms_pages WHERE page_key=?')
-    .get(key) as { is_visible?: number } | undefined;
-  return row ? row.is_visible !== 0 : true;
+  if (!process.env.DATABASE_URL) return true;
+  try {
+    await ensureMainCmsPages();
+    const row = (await getDb()
+      .prepare('SELECT is_visible FROM cms_pages WHERE page_key=?')
+      .get(key)) as { is_visible?: number } | undefined;
+    return row ? row.is_visible !== 0 : true;
+  } catch {
+    return true;
+  }
 }
 
 /**
  * Returns the visibility state of all 4 main public pages for navigation & route guards.
  */
-export function getPublicPageVisibility(): PublicPageVisibility {
-  ensureMainCmsPages();
-  const rows = getDb()
-    .prepare(`SELECT page_key, is_visible FROM cms_pages WHERE page_key IN ('home','partners','activities','products')`)
-    .all() as Array<{ page_key: string; is_visible: number }>;
-  const map = new Map(rows.map((r) => [r.page_key, r.is_visible !== 0]));
-  return {
-    home: map.get('home') ?? true,
-    partners: map.get('partners') ?? true,
-    activities: map.get('activities') ?? true,
-    products: true,
-  };
+export async function getPublicPageVisibility(): Promise<PublicPageVisibility> {
+  if (!process.env.DATABASE_URL) {
+    return { home: true, partners: true, activities: true, products: true };
+  }
+  try {
+    await ensureMainCmsPages();
+    const rows = (await getDb()
+      .prepare(`SELECT page_key, is_visible FROM cms_pages WHERE page_key IN ('home','partners','activities','products')`)
+      .all()) as Array<{ page_key: string; is_visible: number }>;
+    const map = new Map(rows.map((r) => [r.page_key, r.is_visible !== 0]));
+    return {
+      home: map.get('home') ?? true,
+      partners: map.get('partners') ?? true,
+      activities: map.get('activities') ?? true,
+      products: true,
+    };
+  } catch {
+    return { home: true, partners: true, activities: true, products: true };
+  }
 }
 
 /**
  * Checks whether the Home page is disabled by Super Admin (triggers UX-first Empty State).
  */
-export function areAllCmsPagesHidden(): boolean {
-  return !isCmsPageVisible('home');
+export async function areAllCmsPagesHidden(): Promise<boolean> {
+  return !(await isCmsPageVisible('home'));
 }

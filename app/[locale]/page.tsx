@@ -19,8 +19,7 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
   const en = locale === 'en';
   const db = getDb();
 
-  const visibility = getPublicPageVisibility();
-  const siteImg = getSiteImages();
+  const [visibility, siteImg] = await Promise.all([getPublicPageVisibility(), getSiteImages()]);
 
   if (!visibility.home) {
     const quickCards = [
@@ -89,9 +88,9 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
       </>
     );
   }
-  const teamMembers = db
+  const teamMembers = (await db
     .prepare(`SELECT id, full_name, role_id, discipline FROM team_members WHERE publication_consent=1 ORDER BY sort_order LIMIT 4`)
-    .all() as { id: string; full_name: string; role_id: string; discipline: string }[];
+    .all()) as { id: string; full_name: string; role_id: string; discipline: string }[];
 
   const productShortcuts = [
     {

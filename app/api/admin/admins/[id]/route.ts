@@ -29,9 +29,9 @@ export async function PATCH(
     const { accountStatus } = statusSchema.parse(await req.json());
     const db = getDb();
 
-    const target = db
+    const target = (await db
       .prepare(`SELECT id, role, display_name FROM users WHERE id = ?`)
-      .get(id) as { id: string; role: string; display_name: string } | undefined;
+      .get(id)) as { id: string; role: string; display_name: string } | undefined;
 
     if (!target || !['admin', 'super_admin'].includes(target.role)) {
       return NextResponse.json({ error: 'Akun admin tidak ditemukan.' }, { status: 404 });
@@ -43,12 +43,12 @@ export async function PATCH(
       );
     }
 
-    db.prepare(`UPDATE users SET account_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(
+    await db.prepare(`UPDATE users SET account_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(
       accountStatus,
       id
     );
 
-    audit(actor.id, 'admin.status_updated', 'user', id, {
+    await audit(actor.id, 'admin.status_updated', 'user', id, {
       displayName: target.display_name,
       accountStatus,
     });

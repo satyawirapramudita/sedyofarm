@@ -6,8 +6,8 @@ import { getPublicPageVisibility } from '@/lib/queries';
  * Greenfield Public Site Footer — 1:1 with Figma SiteFooter (101:36) & Mobile Footer.
  * Respects Super Admin CMS visibility for Kolaborator and Kegiatan links.
  */
-export default function SiteFooter({ locale = 'id' }: { locale?: string }) {
-  const visibility = getPublicPageVisibility();
+export default async function SiteFooter({ locale = 'id' }: { locale?: string }) {
+  const visibility = await getPublicPageVisibility();
   return (
     <footer className="bg-forest-900 text-white pt-14 pb-8 border-t border-forest-800">
       <div className="container-page">

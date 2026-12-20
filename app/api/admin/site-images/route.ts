@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth';
 import { audit } from '@/lib/db';
@@ -10,6 +9,7 @@ import {
   SITE_IMAGE_SLOTS,
   type SiteImageKey,
 } from '@/lib/site-images';
+import { uploadOptimizedImage } from '@/lib/storage';
 import { revalidatePublicCms } from '@/lib/revalidate';
 
 const VALID_KEYS = new Set<string>(SITE_IMAGE_SLOTS.map((s) => s.key));
@@ -49,7 +49,7 @@ export async function GET() {
 
   return NextResponse.json({
     slots: SITE_IMAGE_SLOTS,
-    images: getSiteImages(),
+    images: await getSiteImages(),
     availableFiles: listAvailableAksaraImages(),
     localPathEnabled: process.env.NODE_ENV !== 'production',
   });
@@ -58,10 +58,9 @@ export async function GET() {
 /**
  * POST /api/admin/site-images
  * Super Admin only: assigns an image to a static website slot via:
- * 1) Multipart file upload (`slotKey` + `file`)
- * 2) Existing public path (`/images/...` or `/uploads/...`)
- * 3) Local filesystem image path (dev mode only, e.g. `C:\Users\...\photo.jpg`),
- *    automatically optimized with sharp (max 1440px, JPEG 80%) into `public/images/aksara/`.
+ * 1) Multipart file upload (`slotKey` + `file`) -> uploaded to Supabase Storage
+ * 2) Existing public path (`/images/...` or `/uploads/...`) or HTTPS URL
+ * 3) Local filesystem image path (dev mode only) -> optimized & uploaded to Supabase Storage
  */
 export async function POST(req: NextRequest) {
   const actor = await requireRole(['super_admin']);
@@ -73,9 +72,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    fs.mkdirSync(AKSARA_DIR, { recursive: true });
     const contentType = req.headers.get('content-type') || '';
-
     let slotKey = '';
     let assignedWebPath = '';
 
@@ -95,16 +92,8 @@ export async function POST(req: NextRequest) {
       }
 
       const buf = Buffer.from(await file.arrayBuffer());
-      const safeName = `${slotKey.replace(/[^a-z0-9]+/gi, '-')}-${Date.now()}.jpg`;
-      const destPath = path.join(AKSARA_DIR, safeName);
-
-      await sharp(buf)
-        .rotate()
-        .resize({ width: 1440, withoutEnlargement: true })
-        .jpeg({ quality: 80, mozjpeg: true })
-        .toFile(destPath);
-
-      assignedWebPath = `/images/aksara/${safeName}`;
+      const uploaded = await uploadOptimizedImage(buf, 'site', { maxWidth: 1440, quality: 80 });
+      assignedWebPath = uploaded.url;
     } else {
       const body = (await req.json()) as { slotKey?: string; sourcePath?: string };
       slotKey = String(body.slotKey || '').trim();
@@ -117,7 +106,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Path gambar tidak boleh kosong.' }, { status: 400 });
       }
 
-      if (rawSource.startsWith('/images/') || rawSource.startsWith('/uploads/')) {
+      if (rawSource.startsWith('https://')) {
+        assignedWebPath = rawSource;
+      } else if (rawSource.startsWith('/images/') || rawSource.startsWith('/uploads/')) {
         const publicRoot = path.resolve(process.cwd(), 'public');
         const resolved = path.resolve(publicRoot, rawSource.replace(/^\/+/, ''));
         if (!resolved.startsWith(publicRoot) || !fs.existsSync(resolved)) {
@@ -153,25 +144,18 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const safeName = `${slotKey.replace(/[^a-z0-9]+/gi, '-')}-${Date.now()}.jpg`;
-        const destPath = path.join(AKSARA_DIR, safeName);
-
-        await sharp(rawSource)
-          .rotate()
-          .resize({ width: 1440, withoutEnlargement: true })
-          .jpeg({ quality: 80, mozjpeg: true })
-          .toFile(destPath);
-
-        assignedWebPath = `/images/aksara/${safeName}`;
+        const buf = fs.readFileSync(rawSource);
+        const uploaded = await uploadOptimizedImage(buf, 'site', { maxWidth: 1440, quality: 80 });
+        assignedWebPath = uploaded.url;
       }
     }
 
-    const currentMap = getSiteImages();
+    const currentMap = await getSiteImages();
     const nextMap = { ...currentMap, [slotKey]: assignedWebPath };
-    saveSiteImages(nextMap);
+    await saveSiteImages(nextMap, actor.id);
     revalidatePublicCms();
 
-    audit(actor.id, 'site_image.updated', 'site_image', slotKey, {
+    await audit(actor.id, 'site_image.updated', 'site_image', slotKey, {
       assignedWebPath,
     });
 

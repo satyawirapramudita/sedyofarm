@@ -22,7 +22,7 @@ export default async function LocaleLayout({
   if (locale !== 'id') {
     redirect('/id');
   }
-  const visibility = getPublicPageVisibility();
+  const visibility = await getPublicPageVisibility();
   return (
     <PublicVisibilityProvider value={visibility}>
       <AutoPageView />
