@@ -14,8 +14,8 @@ export async function GET(req: Request) {
   }
   db.prepare(`INSERT INTO outbound_click_events (id,channel,locale) VALUES (?,?,?)`).run(randomUUID(), 'group_whatsapp', locale);
   const message = locale === 'en'
-    ? 'Hello, I would like to ask for information about Banyurejo Livestock Hub.'
-    : 'Halo, saya ingin bertanya mengenai Banyurejo Livestock Hub dan produk kelompok ternak.';
+    ? 'Hello, I would like to ask for information about sedyofarm.'
+    : 'Halo, saya ingin bertanya mengenai sedyofarm dan produk kelompok ternak.';
   const phone = normalizeIndonesianPhone(number).replace(/\D/g, '');
   return NextResponse.redirect(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`);
 }

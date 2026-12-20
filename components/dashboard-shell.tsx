@@ -82,7 +82,7 @@ export default function DashboardShell({
           </div>
           <div className="min-w-0 leading-tight">
             <div className="font-extrabold text-sm lg:text-base text-forest-900 truncate">
-              Banyurejo Livestock Hub
+              sedyofarm
             </div>
             <div className="text-[9.5px] lg:text-[10px] tracking-wider text-muted font-bold truncate">
               {mode === 'admin'

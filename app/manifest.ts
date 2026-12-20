@@ -1,8 +1,8 @@
 import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Banyurejo Livestock Hub',
-    short_name: 'Banyurejo Hub',
+    name: 'sedyofarm',
+    short_name: 'sedyofarm',
     description: 'Showcase riset dan katalog pemasaran kelompok ternak Banyurejo.',
     start_url: '/id',
     display: 'standalone',

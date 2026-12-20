@@ -12,10 +12,10 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'Banyurejo Livestock Hub | Aksara Peduli FKH UGM',
+  title: 'sedyofarm | Aksara Peduli FKH UGM',
   description:
     'Etalase riset, profil kelompok ternak Sedyo Makmur & Sedyo Manunggal, dokumentasi kegiatan, dan katalog produk dari Kalurahan Banyurejo, Sleman.',
-  applicationName: 'Banyurejo Livestock Hub',
+  applicationName: 'sedyofarm',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

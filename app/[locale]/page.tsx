@@ -53,7 +53,7 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
         <main>
           <section className="bg-forest-900 text-white py-20">
             <div className="container max-w-3xl space-y-5">
-              <span className="pill bg-harvest text-forest-900">BANYUREJO LIVESTOCK HUB</span>
+              <span className="pill bg-harvest text-forest-900">SEDYOFARM</span>
               <h1 className="display">Selamat Datang di Pusat Informasi Peternakan Banyurejo.</h1>
               <p className="text-white/85 text-lg">
                 Kolaborasi Aksara Peduli FKH UGM bersama Kelompok Ternak Sedyo Makmur (Nglengsi Wetan) &amp; Sedyo

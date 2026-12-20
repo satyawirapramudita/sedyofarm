@@ -56,7 +56,7 @@ export default function SiteHeader({ locale = 'id' }: { locale?: string }) {
           </div>
           <div className="leading-tight min-w-0">
             <div className="font-extrabold text-[14px] lg:text-[15px] text-forest-900 truncate">
-              Banyurejo Livestock Hub
+              sedyofarm
             </div>
             <div className="text-[9.5px] lg:text-[10px] text-muted font-bold tracking-wider truncate">
               AKSARA PEDULI • FKH UGM
