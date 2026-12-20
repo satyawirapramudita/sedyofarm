@@ -53,7 +53,7 @@ export default function LoginForm() {
       <div className="text-center mt-4">
         <h1 className="h2 text-forest-900">Masuk ke Portal</h1>
         <p className="text-sm text-muted mt-1.5">
-          Portal Peternak &amp; Admin Banyurejo Livestock Hub (Aksara Peduli FKH UGM).
+          Portal Peternak &amp; Admin sedyofarm (Aksara Peduli FKH UGM).
         </p>
       </div>
 

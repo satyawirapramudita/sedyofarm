@@ -25,7 +25,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
             <div className="eyebrow">PRIVASI &amp; TRANSPARANSI</div>
             <h1 className="h1 text-forest-900 mt-2">Pemberitahuan Privasi</h1>
             <p className="text-muted mt-3 max-w-2xl text-sm sm:text-base">
-              Informasi mengenai pengelolaan data pada website Banyurejo Livestock Hub (Aksara Peduli FKH UGM).
+              Informasi mengenai pengelolaan data pada website sedyofarm (Aksara Peduli FKH UGM).
             </p>
           </div>
         </section>
@@ -34,7 +34,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
           <div className="container max-w-3xl">
             <article className="card p-6 sm:p-10 space-y-5 text-sm sm:text-[15px] leading-relaxed text-muted">
               <p>
-                <strong className="text-forest-900">Tanpa pembayaran daring.</strong> Website Banyurejo Livestock Hub
+                <strong className="text-forest-900">Tanpa pembayaran daring.</strong> Website sedyofarm
                 berfungsi sebagai etalase informasi dan katalog produk. Website ini tidak mengumpulkan data kartu
                 pembayaran, nomor rekening bank, maupun memproses transaksi pembayaran, checkout, dan pengiriman barang
                 secara langsung.
@@ -62,8 +62,8 @@ export default async function Privacy({ params }: { params: Promise<{ locale: st
               </p>
 
               <p className="pt-4 border-t border-line text-xs text-muted/90">
-                Pemberitahuan ini merupakan dokumen transparansi penggunaan data untuk implementasi Banyurejo Livestock
-                Hub dan dapat diperbarui sewaktu-waktu oleh penanggung jawab program.
+                Pemberitahuan ini merupakan dokumen transparansi penggunaan data untuk implementasi sedyofarm dan dapat
+                diperbarui sewaktu-waktu oleh penanggung jawab program.
               </p>
             </article>
           </div>

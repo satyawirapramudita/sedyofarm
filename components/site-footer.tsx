@@ -13,7 +13,7 @@ export default function SiteFooter({ locale = 'id' }: { locale?: string }) {
       <div className="container-page">
         <div className="grid md:grid-cols-12 gap-10 pb-10 border-b border-white/10">
           <div className="md:col-span-5 space-y-3">
-            <div className="font-extrabold text-lg text-white">Banyurejo Livestock Hub</div>
+            <div className="font-extrabold text-lg text-white">sedyofarm</div>
             <p className="text-sm text-white/75 leading-relaxed max-w-md">
               Etalase informasi program, kolaborator peternak Sedyo Makmur (Nglengsi Wetan) &amp; Sedyo Manunggal
               (Nglengsi Kulon), produk unggulan, serta dokumentasi kegiatan Aksara Peduli FKH UGM.
@@ -54,7 +54,7 @@ export default function SiteFooter({ locale = 'id' }: { locale?: string }) {
         </div>
 
         <div className="pt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-white/60">
-          <span>© 2026 Banyurejo Livestock Hub • Aksara Peduli FKH UGM</span>
+          <span>© 2026 sedyofarm • Aksara Peduli FKH UGM</span>
           <span>Bahasa Indonesia</span>
         </div>
       </div>

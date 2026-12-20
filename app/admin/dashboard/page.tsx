@@ -33,7 +33,7 @@ export default async function AdminDashboard() {
       <div className="eyebrow">{isSuperAdmin ? 'SUPER ADMIN PORTAL' : 'ADMIN PORTAL'}</div>
       <h1 className="h1 text-forest-900 mt-2">Ringkasan Admin</h1>
       <p className="text-sm text-muted mt-1.5">
-        Pantau katalog produk publik, akun peternak aktif, dan interaksi pengunjung Banyurejo Livestock Hub.
+        Pantau katalog produk publik, akun peternak aktif, dan interaksi pengunjung sedyofarm.
       </p>
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mt-7">

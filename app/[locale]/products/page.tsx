@@ -123,7 +123,7 @@ export default async function Catalog({
         <section className="bg-forest-900 text-white py-7 sm:py-9 lg:py-12 border-b border-forest-800">
           <div className="container">
             <div className="text-[11px] font-extrabold tracking-[0.14em] uppercase text-harvest">
-              KATALOG PRODUK • BANYUREJO LIVESTOCK HUB
+              KATALOG PRODUK • SEDYOFARM
             </div>
             <h1 className="h1 text-white mt-1.5 lg:mt-2 text-[22px] leading-snug lg:text-4xl">
               Pakan, Inseminator, Tali Medis &amp; Ternak Sapi

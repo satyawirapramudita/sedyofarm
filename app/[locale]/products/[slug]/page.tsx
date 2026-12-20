@@ -242,8 +242,8 @@ export default async function ProductDetail({
               </div>
 
               <div className="card p-4 text-xs text-muted">
-                Transaksi dilakukan langsung dengan peternak atau melalui tautan marketplace resmi. Banyurejo Livestock
-                Hub berfungsi sebagai katalog informasi &amp; penghubung Program Aksara Peduli FKH UGM.
+                Transaksi dilakukan langsung dengan peternak atau melalui tautan marketplace resmi. sedyofarm berfungsi
+                sebagai katalog informasi &amp; penghubung Program Aksara Peduli FKH UGM.
               </div>
             </div>
           </div>

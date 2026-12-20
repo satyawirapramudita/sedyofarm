@@ -705,7 +705,7 @@ export default function NewProductForm({
       <SuccessModal
         open={Boolean(successMsg)}
         title={successMsg}
-        message="Listing ternak langsung tayang di katalog publik Banyurejo Livestock Hub."
+        message="Listing ternak langsung tayang di katalog publik sedyofarm."
         onClose={() => {
           setSuccessMsg('');
           const dest = isAdminActor ? '/admin/reviews' : '/seller/products';
