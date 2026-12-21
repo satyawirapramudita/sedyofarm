@@ -12,15 +12,7 @@ export default async function AdminProductsPage() {
 
   return (
     <DashboardShell mode="admin" user={u} active="/admin/reviews">
-      <div className="eyebrow">KELOLA PRODUK ADMIN</div>
-      <h1 className="h1 text-forest-900 mt-2">Kelola Produk</h1>
-      <p className="text-sm text-muted mt-2">
-        Kelola seluruh produk Non-Sapi (Pakan, Inseminator, Tali Medis) dan bantu peternak mengelola produk Ternak Sapi
-        (Pedet, Pejantan, Indukan).
-      </p>
-      <div className="mt-7">
-        <AdminReviewsClient />
-      </div>
+      <AdminReviewsClient userRole={u.role} />
     </DashboardShell>
   );
 }

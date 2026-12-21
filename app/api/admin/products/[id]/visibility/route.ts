@@ -27,9 +27,12 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const actor = await requireRole(['admin', 'super_admin']);
+  const actor = await requireRole(['super_admin']);
   if (!actor) {
-    return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
+    return NextResponse.json(
+      { error: 'Hanya Super Admin yang dapat mengatur visibilitas produk non-sapi.' },
+      { status: 403 }
+    );
   }
 
   try {

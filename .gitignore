@@ -9,3 +9,5 @@ node_modules
 !/public/uploads/.gitkeep
 
 *.tsbuildinfo
+.vercel
+.env*

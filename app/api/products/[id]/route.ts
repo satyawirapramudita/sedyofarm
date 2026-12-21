@@ -92,9 +92,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
 
     const isLivestock = isSellerLivestockCategory(d.categorySlug);
-    if (!isAdmin && !isLivestock) {
+    const wasLivestock = isSellerLivestockCategory(row.category_slug);
+    if ((!isLivestock || !wasLivestock) && user.role !== 'super_admin') {
       return NextResponse.json(
-        { error: 'Peternak hanya dapat mengelola kategori Pedet, Pejantan, dan Indukan.' },
+        { error: 'Hanya Super Admin yang dapat mengelola produk non-sapi (Pakan, Inseminator, Tali Medis).' },
         { status: 403 }
       );
     }
@@ -347,10 +348,24 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     const { id } = await params;
     const db = getDb();
     const row = (await db
-      .prepare(`SELECT id, title_id, created_by, partner_group_id FROM products WHERE id=?`)
-      .get(id)) as { id: string; title_id: string; created_by: string; partner_group_id: string } | undefined;
+      .prepare(
+        `SELECT p.id, p.title_id, p.created_by, p.partner_group_id, c.slug AS category_slug
+         FROM products p
+         JOIN categories c ON c.id = p.category_id
+         WHERE p.id=?`
+      )
+      .get(id)) as
+      | { id: string; title_id: string; created_by: string; partner_group_id: string; category_slug: string }
+      | undefined;
 
     if (!row) return NextResponse.json({ error: 'Produk tidak ditemukan.' }, { status: 404 });
+
+    if (!isSellerLivestockCategory(row.category_slug) && user.role !== 'super_admin') {
+      return NextResponse.json(
+        { error: 'Hanya Super Admin yang dapat menghapus produk non-sapi (Pakan, Inseminator, Tali Medis).' },
+        { status: 403 }
+      );
+    }
 
     const isAdmin = user.role === 'admin' || user.role === 'super_admin';
     if (!isAdmin && (row.created_by !== user.id || row.partner_group_id !== user.partnerGroupId)) {
