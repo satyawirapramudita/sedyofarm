@@ -75,30 +75,30 @@ async function seed() {
     await upsertCategory.run(...c);
   }
 
-  // 3. Initial Accounts (from env vars, with dev-only fallbacks)
+  // 3. Initial Accounts (from env vars; fail fast in production if missing)
+  const isProd = process.env.NODE_ENV === 'production';
   const superAdminEmail = process.env.SEED_SUPERADMIN_EMAIL || 'root@sedyofarm.local';
-  const superAdminPassword = process.env.SEED_SUPERADMIN_PASSWORD || 'DemoRoot123!';
+  const superAdminPassword = process.env.SEED_SUPERADMIN_PASSWORD || process.env.DEFAULT_SUPERADMIN_PASSWORD || (isProd ? '' : 'DemoRoot123!');
   const adminEmail = process.env.SEED_ADMIN_EMAIL || process.env.DEFAULT_ADMIN_EMAIL || 'admin@sedyofarm.local';
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || process.env.DEFAULT_ADMIN_PASSWORD || 'DemoAdmin123!';
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || process.env.DEFAULT_ADMIN_PASSWORD || (isProd ? '' : 'DemoAdmin123!');
   const sellerEmail = process.env.SEED_SELLER_EMAIL || process.env.DEFAULT_SELLER_EMAIL || 'seller@sedyofarm.local';
-  const sellerPassword = process.env.SEED_SELLER_PASSWORD || process.env.DEFAULT_SELLER_PASSWORD || 'DemoSeller123!';
+  const sellerPassword = process.env.SEED_SELLER_PASSWORD || process.env.DEFAULT_SELLER_PASSWORD || (isProd ? '' : 'DemoSeller123!');
+
+  if (!superAdminPassword || !adminPassword || !sellerPassword) {
+    throw new Error('SEED_SUPERADMIN_PASSWORD, SEED_ADMIN_PASSWORD, and SEED_SELLER_PASSWORD must be set in production.');
+  }
 
   const adminId = 'user-demo-admin';
   const sellerId = 'user-demo-seller';
   const seller2Id = 'user-demo-pending';
 
+  // Use ON CONFLICT DO NOTHING so re-running seed never reactivates suspended/revoked/demoted accounts
   const upsertUser = db.prepare(`
     INSERT INTO users (
       id, email, password_hash, display_name, role, account_status,
       partner_group_id, preferred_locale, whatsapp_number, whatsapp_verified
     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'id', ?, 1)
-    ON CONFLICT (id) DO UPDATE SET
-      display_name = EXCLUDED.display_name,
-      role = EXCLUDED.role,
-      account_status = EXCLUDED.account_status,
-      partner_group_id = EXCLUDED.partner_group_id,
-      whatsapp_number = COALESCE(users.whatsapp_number, EXCLUDED.whatsapp_number),
-      whatsapp_verified = 1
+    ON CONFLICT (id) DO NOTHING
   `);
 
   await upsertUser.run(
@@ -543,17 +543,17 @@ async function seed() {
 
   // 7. Main 4 CMS Pages
   const upsertCms = db.prepare(`
-    INSERT INTO cms_pages (page_key, title_id, body_id, is_visible)
-    VALUES (?, ?, ?, 1)
+    INSERT INTO cms_pages (id, page_key, title_id, body_id, is_visible)
+    VALUES (?, ?, ?, ?, 1)
     ON CONFLICT (page_key) DO NOTHING
   `);
-  for (const [key, title, body] of [
-    ['home', 'Home', 'Halaman utama sedyofarm.'],
-    ['partners', 'Kolaborator', 'Halaman profil kolaborator dan kelompok ternak mitra.'],
-    ['activities', 'Kegiatan', 'Halaman dokumentasi kegiatan lapangan Aksara Peduli FKH UGM.'],
-    ['products', 'Produk', 'Halaman katalog utama produk sapi dan inovasi peternakan.'],
+  for (const [id, key, title, body] of [
+    ['cms-home', 'home', 'Home', 'Halaman utama sedyofarm.'],
+    ['cms-partners', 'partners', 'Kolaborator', 'Halaman profil kolaborator dan kelompok ternak mitra.'],
+    ['cms-activities', 'activities', 'Kegiatan', 'Halaman dokumentasi kegiatan lapangan Aksara Peduli FKH UGM.'],
+    ['cms-products', 'products', 'Produk', 'Halaman katalog utama produk sapi dan inovasi peternakan.'],
   ]) {
-    await upsertCms.run(key, title, body);
+    await upsertCms.run(id, key, title, body);
   }
 
   // 8. System Settings

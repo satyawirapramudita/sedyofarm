@@ -1,16 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth';
 import { uploadOptimizedImage } from '@/lib/storage';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
 /**
  * POST /api/uploads
- * Optimizes uploaded image via sharp (WebP) and stores it in Supabase Storage (`sedyofarm-media`).
+ * Optimizes uploaded image via sharp (WebP) and stores it in Supabase Storage (`sedyofarm-bucket`).
  */
 export async function POST(req: NextRequest) {
   const user = await requireRole(['seller', 'admin', 'super_admin']);
   if (!user) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
+
+  const rl = checkRateLimit(`upload:${user.id}`, 20, 10 * 60 * 1000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Terlalu banyak unggahan dalam waktu singkat. Coba lagi beberapa menit lagi.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (contentLength > 11 * 1024 * 1024) {
+    return NextResponse.json({ error: 'Ukuran gambar maksimal 10 MB.' }, { status: 413 });
+  }
 
   try {
     const form = await req.formData();

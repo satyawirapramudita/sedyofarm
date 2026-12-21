@@ -47,6 +47,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const db = getDb();
     const user = (await db.prepare(`SELECT id, role, whatsapp_number, whatsapp_verified FROM users WHERE id=?`).get(id)) as any;
     if (!user) return NextResponse.json({ error: 'Akun tidak ditemukan.' }, { status: 404 });
+    if (!['seller', 'pending_seller'].includes(user.role)) {
+      return NextResponse.json(
+        { error: 'Hanya akun penjual yang dapat dikelola melalui menu ini.' },
+        { status: 403 }
+      );
+    }
 
     if (d.decision === 'verify_whatsapp') {
       await db.prepare(`UPDATE users SET whatsapp_verified=1, updated_at=CURRENT_TIMESTAMP WHERE id=? AND whatsapp_number IS NOT NULL`).run(id);
@@ -125,7 +131,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         await tx
           .prepare(
             `UPDATE users
-             SET display_name=?, whatsapp_number=?, email=?, partner_group_id=?, account_status=?, password_hash=?, updated_at=CURRENT_TIMESTAMP
+             SET display_name=?, whatsapp_number=?, email=?, partner_group_id=?, account_status=?, password_hash=?, token_version=COALESCE(token_version, 1)+1, updated_at=CURRENT_TIMESTAMP
              WHERE id=?`
           )
           .run(d.displayName, normalizedWa, storedEmail, d.partnerGroupId, d.accountStatus, nextPasswordHash, id);
@@ -200,7 +206,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
       await tx.prepare(`UPDATE owner_profiles SET created_by = ? WHERE created_by = ?`).run(actor.id, id);
       await tx.prepare(`UPDATE products SET created_by = ? WHERE created_by = ?`).run(actor.id, id);
       await tx.prepare(`UPDATE product_revisions SET submitted_by = ? WHERE submitted_by = ?`).run(actor.id, id);
-      await tx.prepare(`UPDATE audit_logs SET actor_user_id = NULL WHERE actor_user_id = ?`).run(id);
+      await tx.prepare(`UPDATE audit_logs SET actor_id = NULL WHERE actor_id = ?`).run(id);
       await tx.prepare(`DELETE FROM users WHERE id = ?`).run(id);
     });
 

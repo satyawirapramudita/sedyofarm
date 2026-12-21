@@ -41,6 +41,15 @@ export async function PATCH(req: NextRequest) {
     const normalizedWa = d.whatsapp ? normalizeIndonesianPhone(d.whatsapp) : null;
     const db = getDb();
 
+    if (normalizedWa) {
+      const dupWa = await db
+        .prepare(`SELECT id FROM users WHERE whatsapp_number=? AND id!=?`)
+        .get(normalizedWa, u.id);
+      if (dupWa) {
+        return NextResponse.json({ error: 'Nomor WhatsApp sudah digunakan oleh akun lain.' }, { status: 400 });
+      }
+    }
+
     const syncResult = await db.transaction(async (tx) => {
       await tx
         .prepare(`UPDATE users SET display_name=?, whatsapp_number=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`)

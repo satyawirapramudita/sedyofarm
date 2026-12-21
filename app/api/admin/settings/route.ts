@@ -9,7 +9,7 @@ const schema = z.object({
   taliShopeeUrl: z.string().optional(), taliTokopediaUrl: z.string().optional(), estrusLeadTimeDays: z.number().int().min(1).max(180).nullable().optional(),
 });
 export async function GET() {
-  const u = await requireRole(['admin','super_admin']);
+  const u = await requireRole(['super_admin']);
   if (!u) return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
   const db = getDb();
   const [rows, links] = await Promise.all([

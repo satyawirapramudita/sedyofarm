@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { getSession } from '@/lib/auth';
+import { createSession, getSession } from '@/lib/auth';
 import { audit, getDb } from '@/lib/db';
 
 const changePasswordSchema = z
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Akun tidak ditemukan atau tidak aktif.' }, { status: 404 });
     }
 
-    if (!bcrypt.compareSync(d.currentPassword, row.password_hash)) {
+    if (!(await bcrypt.compare(d.currentPassword, row.password_hash))) {
       return NextResponse.json({ error: 'Kata sandi saat ini tidak sesuai.' }, { status: 400 });
     }
 
@@ -49,11 +49,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const nextHash = bcrypt.hashSync(d.newPassword, 10);
+    const nextHash = await bcrypt.hash(d.newPassword, 10);
     await db
-      .prepare(`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      .prepare(
+        `UPDATE users
+         SET password_hash = ?,
+             token_version = COALESCE(token_version, 1) + 1,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      )
       .run(nextHash, session.id);
 
+    // Re-issue caller's session with incremented token_version so all previously stolen JWTs are invalidated
+    await createSession(session);
     await audit(session.id, 'auth.password_changed', 'user', session.id, { role: session.role });
 
     return NextResponse.json({

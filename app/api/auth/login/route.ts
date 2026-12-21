@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { getDb } from '@/lib/db';
 import { createSession } from '@/lib/auth';
 import { normalizeIndonesianPhone, isValidIndonesianPhone } from '@/lib/utils';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 const schema = z.object({
   identifier: z.string().trim().min(3).max(160),
-  password: z.string().min(8),
+  password: z.string().min(8).max(128),
 });
 
 /**
@@ -16,6 +17,14 @@ const schema = z.object({
  */
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`login:${ip}`, 15, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'Terlalu banyak percobaan masuk. Coba lagi beberapa menit lagi.' },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+      );
+    }
     const input = schema.parse(await req.json());
     const db = getDb();
     const looksLikePhone =
@@ -27,7 +36,7 @@ export async function POST(req: NextRequest) {
         : await db.prepare(`SELECT * FROM users WHERE lower(email)=lower(?)`).get(input.identifier)
     ) as any;
 
-    if (!user || !bcrypt.compareSync(input.password, user.password_hash)) {
+    if (!user || !(await bcrypt.compare(input.password, user.password_hash))) {
       return NextResponse.json({ error: 'Nomor WhatsApp / email atau kata sandi tidak sesuai.' }, { status: 401 });
     }
     if (user.account_status === 'pending') {

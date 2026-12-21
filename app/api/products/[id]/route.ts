@@ -9,6 +9,7 @@ import {
   normalizeIndonesianPhone,
   validateExternalUrl,
   isSellerLivestockCategory,
+  isValidMediaUrl,
 } from '@/lib/utils';
 
 const schema = z.object({
@@ -53,7 +54,10 @@ const schema = z.object({
   storageInstructions: z.string().optional(),
   marketplaceShopee: z.string().url().optional().or(z.literal('')),
   marketplaceTokopedia: z.string().url().optional().or(z.literal('')),
-  mediaUrls: z.array(z.string().max(2048)).max(8).optional(),
+  mediaUrls: z
+    .array(z.string().max(2048).refine(isValidMediaUrl, 'URL gambar harus berasal dari unggahan resmi atau Supabase Storage.'))
+    .max(8)
+    .optional(),
 });
 
 /**
@@ -83,6 +87,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!isAdmin && (row.created_by !== user.id || row.partner_group_id !== user.partnerGroupId)) {
       return NextResponse.json({ error: 'Anda tidak memiliki akses ke listing ini.' }, { status: 403 });
     }
+    if (!isAdmin && d.partnerGroupId !== user.partnerGroupId) {
+      return NextResponse.json({ error: 'Kelompok tidak sesuai dengan akun Anda.' }, { status: 403 });
+    }
 
     const isLivestock = isSellerLivestockCategory(d.categorySlug);
     if (!isAdmin && !isLivestock) {
@@ -104,16 +111,30 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
             { status: 400 }
           );
         }
-        const cpUser = (await db
-          .prepare(
-            `SELECT id, display_name, whatsapp_number
-             FROM users
-             WHERE id=? AND account_status='active' AND role IN ('seller','admin','super_admin')`
-          )
-          .get(d.contactSellerId)) as any;
+        const cpUser = (
+          isAdmin
+            ? await db
+                .prepare(
+                  `SELECT id, display_name, whatsapp_number
+                   FROM users
+                   WHERE id=? AND account_status='active' AND role IN ('seller','admin','super_admin')`
+                )
+                .get(d.contactSellerId)
+            : await db
+                .prepare(
+                  `SELECT id, display_name, whatsapp_number
+                   FROM users
+                   WHERE id=? AND account_status='active' AND role = 'seller' AND partner_group_id = ?`
+                )
+                .get(d.contactSellerId, user.partnerGroupId || '')
+        ) as any;
         if (!cpUser) {
           return NextResponse.json(
-            { error: 'Akun penjual/admin Contact Person tidak ditemukan atau tidak aktif.' },
+            {
+              error: isAdmin
+                ? 'Akun penjual/admin Contact Person tidak ditemukan atau tidak aktif.'
+                : 'Contact Person hanya dapat dipilih dari peternak aktif dalam kelompok ternak yang sama.',
+            },
             { status: 400 }
           );
         }
@@ -131,9 +152,17 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         resolvedContactSellerId = cpUser.id;
       } else {
         const selfRow = (await db.prepare(`SELECT display_name, whatsapp_number FROM users WHERE id=?`).get(user.id)) as any;
-        resolvedOwnerName = resolvedOwnerName || selfRow?.display_name || user.displayName;
-        if (!resolvedOwnerWhatsapp && selfRow?.whatsapp_number && isValidIndonesianPhone(selfRow.whatsapp_number)) {
-          resolvedOwnerWhatsapp = normalizeIndonesianPhone(selfRow.whatsapp_number);
+        if (isAdmin) {
+          resolvedOwnerName = resolvedOwnerName || selfRow?.display_name || user.displayName;
+          if (!resolvedOwnerWhatsapp && selfRow?.whatsapp_number && isValidIndonesianPhone(selfRow.whatsapp_number)) {
+            resolvedOwnerWhatsapp = normalizeIndonesianPhone(selfRow.whatsapp_number);
+          }
+        } else {
+          resolvedOwnerName = selfRow?.display_name || user.displayName;
+          resolvedOwnerWhatsapp =
+            selfRow?.whatsapp_number && isValidIndonesianPhone(selfRow.whatsapp_number)
+              ? normalizeIndonesianPhone(selfRow.whatsapp_number)
+              : '';
         }
         resolvedContactSellerId = user.id;
         if (!resolvedOwnerName || !resolvedOwnerWhatsapp) {
@@ -324,7 +353,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     if (!row) return NextResponse.json({ error: 'Produk tidak ditemukan.' }, { status: 404 });
 
     const isAdmin = user.role === 'admin' || user.role === 'super_admin';
-    if (!isAdmin && row.created_by !== user.id) {
+    if (!isAdmin && (row.created_by !== user.id || row.partner_group_id !== user.partnerGroupId)) {
       return NextResponse.json({ error: 'Anda tidak memiliki izin menghapus produk ini.' }, { status: 403 });
     }
 

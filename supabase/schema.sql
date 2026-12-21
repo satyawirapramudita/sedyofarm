@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS users (
   partner_group_id TEXT REFERENCES partner_groups(id),
   whatsapp_number TEXT,
   whatsapp_verified INTEGER NOT NULL DEFAULT 0,
+  token_version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -242,7 +243,7 @@ CREATE INDEX IF NOT EXISTS idx_revisions_status ON product_revisions(status, sub
 CREATE INDEX IF NOT EXISTS idx_outbound_date ON outbound_click_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_pageviews_date ON page_view_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_date ON audit_logs(created_at);
-CREATE INDEX IF NOT EXISTS idx_users_whatsapp ON users(whatsapp_number);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_whatsapp ON users(whatsapp_number) WHERE whatsapp_number IS NOT NULL;
 
 -- Enable Row Level Security (RLS) on all tables so direct anon client access is blocked
 -- (All queries execute server-side via Next.js API routes & Server Components)

@@ -111,13 +111,19 @@ export async function POST(req: NextRequest) {
       } else if (rawSource.startsWith('/images/') || rawSource.startsWith('/uploads/')) {
         const publicRoot = path.resolve(process.cwd(), 'public');
         const resolved = path.resolve(publicRoot, rawSource.replace(/^\/+/, ''));
-        if (!resolved.startsWith(publicRoot) || !fs.existsSync(resolved)) {
+        const ext = path.extname(resolved).toLowerCase();
+        if (
+          !resolved.startsWith(publicRoot + path.sep) ||
+          !ALLOWED_EXTS.has(ext) ||
+          !fs.existsSync(resolved) ||
+          !fs.statSync(resolved).isFile()
+        ) {
           return NextResponse.json(
-            { error: `File tidak ditemukan di folder public: ${rawSource}` },
+            { error: `File gambar tidak ditemukan atau format tidak valid di folder public: ${rawSource}` },
             { status: 400 }
           );
         }
-        assignedWebPath = rawSource;
+        assignedWebPath = '/' + path.relative(publicRoot, resolved).replace(/\\/g, '/');
       } else {
         if (process.env.NODE_ENV === 'production') {
           return NextResponse.json(

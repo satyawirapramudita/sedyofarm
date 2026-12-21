@@ -29,15 +29,26 @@ export async function GET(req: NextRequest) {
     const db = getDb();
 
     const params: string[] = [];
-    // Sellers don't need themselves in "other contact" search; Admins can also pick themselves
-    const excludeSelfSql = user.role === 'seller' ? 'AND u.id != ?' : '';
-    if (user.role === 'seller') params.push(user.id);
+    const isAdmin = user.role === 'admin' || user.role === 'super_admin';
+    // Sellers can only select active sellers within their own partner group (never admins or other groups)
+    let scopeSql = '';
+    if (!isAdmin) {
+      scopeSql = `AND u.role = 'seller' AND u.partner_group_id = ? AND u.id != ?`;
+      params.push(user.partnerGroupId || '', user.id);
+    }
 
     let searchSql = '';
     if (rawQuery.length > 0) {
-      const like = `%${rawQuery}%`;
-      searchSql = `AND (u.display_name ILIKE ? OR COALESCE(u.email, '') ILIKE ? OR COALESCE(g.name_id, '') ILIKE ? OR u.role ILIKE ?)`;
-      params.push(like, like, like, like);
+      const escaped = rawQuery.replace(/[\\%_]/g, '\\$&');
+      const like = `%${escaped}%`;
+      if (isAdmin) {
+        searchSql = `AND (u.display_name ILIKE ? ESCAPE '\\' OR COALESCE(u.email, '') ILIKE ? ESCAPE '\\' OR COALESCE(g.name_id, '') ILIKE ? ESCAPE '\\' OR u.role ILIKE ? ESCAPE '\\')`;
+        params.push(like, like, like, like);
+      } else {
+        // Never filter on non-public email column for seller callers (prevents email search oracle)
+        searchSql = `AND (u.display_name ILIKE ? ESCAPE '\\' OR COALESCE(g.name_id, '') ILIKE ? ESCAPE '\\')`;
+        params.push(like, like);
+      }
     }
 
     const rows = (await db
@@ -52,7 +63,7 @@ export async function GET(req: NextRequest) {
          LEFT JOIN partner_groups g ON g.id = u.partner_group_id
          WHERE u.role IN ('seller', 'admin', 'super_admin')
            AND u.account_status = 'active'
-           ${excludeSelfSql}
+           ${scopeSql}
            ${searchSql}
          ORDER BY
            CASE WHEN u.partner_group_id = ? THEN 0 WHEN u.role IN ('admin', 'super_admin') THEN 1 ELSE 2 END,

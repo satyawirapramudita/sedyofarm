@@ -46,3 +46,26 @@ export function normalizeIndonesianPhone(input: string) {
 export function isValidIndonesianPhone(input: string) {
   return /^\+62[0-9]{8,13}$/.test(normalizeIndonesianPhone(input));
 }
+
+/**
+ * Validates product media URLs against a strict allowlist:
+ * - Local static/uploaded paths under `/images/` or `/uploads/` (no traversal)
+ * - HTTPS URLs hosted on the configured Supabase Storage public bucket (or `*.supabase.co/storage/v1/object/public/`)
+ */
+export function isValidMediaUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || trimmed.includes('..')) return false;
+  if (/^\/(images|uploads)\/[a-zA-Z0-9._/-]+$/.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const configuredSupabase = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (configuredSupabase) {
+      const expectedOrigin = new URL(configuredSupabase).origin;
+      return parsed.origin === expectedOrigin && parsed.pathname.startsWith('/storage/v1/object/public/');
+    }
+    return parsed.hostname.endsWith('.supabase.co') && parsed.pathname.startsWith('/storage/v1/object/public/');
+  } catch {
+    return false;
+  }
+}
