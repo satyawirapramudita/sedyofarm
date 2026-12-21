@@ -106,9 +106,9 @@ export async function POST(req: NextRequest) {
 
     const isLivestock = isSellerLivestockCategory(d.categorySlug);
     const isAdmin = user.role === 'admin' || user.role === 'super_admin';
-    if (!isAdmin && !isLivestock) {
+    if (!isLivestock && user.role !== 'super_admin') {
       return NextResponse.json(
-        { error: 'Peternak hanya dapat mengelola kategori Pedet, Pejantan, dan Indukan.' },
+        { error: 'Hanya Super Admin yang dapat mengelola produk non-sapi (Pakan, Inseminator, Tali Medis).' },
         { status: 403 }
       );
     }

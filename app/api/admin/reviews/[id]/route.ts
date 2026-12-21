@@ -1,13 +1,15 @@
 import { NextRequest,NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth';
 import { getDb,audit } from '@/lib/db';
+import { isSellerLivestockCategory } from '@/lib/utils';
 import { z } from 'zod';
 const schema=z.object({decision:z.enum(['approve','needs_revision','reject']),note:z.string().max(1000).optional(),titleEn:z.string().optional(),descriptionEn:z.string().optional(),ownerContactVerified:z.boolean().optional()});
 export async function PATCH(req:NextRequest,{params}:{params:Promise<{id:string}>}){
  const actor=await requireRole(['admin','super_admin']);if(!actor)return NextResponse.json({error:'Akses ditolak.'},{status:403});
  try{const {id}=await params;const d=schema.parse(await req.json());const db=getDb();
-  const rev=(await db.prepare(`SELECT r.*,p.id AS product_id FROM product_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=?`).get(id)) as any;
+  const rev=(await db.prepare(`SELECT r.*,p.id AS product_id,c.slug AS category_slug FROM product_revisions r JOIN products p ON p.id=r.product_id JOIN categories c ON c.id=p.category_id WHERE r.id=?`).get(id)) as any;
   if(!rev)return NextResponse.json({error:'Revisi tidak ditemukan.'},{status:404});
+  if(!isSellerLivestockCategory(rev.category_slug)&&actor.role!=='super_admin'){return NextResponse.json({error:'Hanya Super Admin yang dapat meninjau produk non-sapi.'},{status:403});}
   const status=d.decision==='approve'?'approved':d.decision==='needs_revision'?'needs_revision':'rejected';
   await db.prepare(`UPDATE product_revisions SET status=?,admin_feedback=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?`).run(status,d.note||null,actor.id,id);
   if(d.decision==='approve'){

@@ -2,6 +2,7 @@ import { redirect, notFound } from 'next/navigation';
 import DashboardShell from '@/components/dashboard-shell';
 import { getSession } from '@/lib/auth';
 import { getDb } from '@/lib/db';
+import { isSellerLivestockCategory } from '@/lib/utils';
 import NewProductForm from '@/components/new-product-form';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,7 @@ export default async function EditProduct({ params }: { params: Promise<{ id: st
     .get(id)) as any;
 
   if (!p) notFound();
+  if (!isSellerLivestockCategory(p.category_slug) && user.role !== 'super_admin') notFound();
   if (!isAdmin && (p.created_by !== user.id || p.partner_group_id !== user.partnerGroupId)) notFound();
 
   const [media, links, sellerRow] = await Promise.all([
